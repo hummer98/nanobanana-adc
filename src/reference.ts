@@ -6,7 +6,7 @@ import { extname } from 'node:path';
  *
  * Gemini 3 Pro Image accepts up to 14 reference images in a single request and
  * keeps the identity of up to 5 people across them. This is *not* mask-based
- * editing (inpainting / outpainting, out of scope per docs/seed.html §10) — the
+ * editing (inpainting / outpainting, not implemented yet) — the
  * references are conditioning input for a brand-new generation.
  */
 
@@ -151,18 +151,60 @@ export async function loadReferenceImages(
   return refs;
 }
 
+/** The image being edited, plus the optional mask that confines the edit. */
+export interface EditInputs {
+  base: ReferenceImage;
+  /** PNG; white pixels are editable, black pixels are kept. */
+  mask?: ReferenceImage;
+}
+
+/** Masks must be PNG: the API reads them as a lossless binary image. */
+export function assertMaskIsPng(mask: ReferenceImage): void {
+  if (mask.mimeType !== 'image/png') {
+    throw new Error(
+      `[reference] mask must be a PNG (white = editable): ${mask.path} is ${mask.mimeType}`,
+    );
+  }
+}
+
+type ContentPart =
+  | (InlineDataPart & {
+      imageMetadata?: { referenceType: 'BASE_IMAGE' | 'MASK' };
+    })
+  | { text: string };
+
 /**
- * Reference images come before the text part: Gemini follows the instruction
- * more reliably when the conditioning images precede the prompt.
+ * Images come before the text part: Gemini follows the instruction more
+ * reliably when the conditioning images precede the prompt.
+ *
+ * Order: base image, mask, references, prompt. With a mask the base image and
+ * the mask are tagged `imageMetadata.referenceType` (`BASE_IMAGE` / `MASK`) —
+ * that is what turns the request into a masked edit. An empty prompt (the
+ * upscale task takes none) emits no text part.
  */
 export function buildContentParts(
   prompt: string,
   refs: readonly ReferenceImage[],
-): Array<InlineDataPart | { text: string }> {
-  return [
-    ...refs.map((r) => ({
-      inlineData: { mimeType: r.mimeType, data: r.base64 },
-    })),
-    { text: prompt },
-  ];
+  edit?: EditInputs,
+): ContentPart[] {
+  const inline = (r: ReferenceImage): InlineDataPart => ({
+    inlineData: { mimeType: r.mimeType, data: r.base64 },
+  });
+  const parts: ContentPart[] = [];
+  if (edit) {
+    parts.push(
+      edit.mask
+        ? { ...inline(edit.base), imageMetadata: { referenceType: 'BASE_IMAGE' } }
+        : inline(edit.base),
+    );
+    if (edit.mask) {
+      parts.push({
+        ...inline(edit.mask),
+        imageMetadata: { referenceType: 'MASK' },
+      });
+    }
+  }
+  parts.push(...refs.map(inline));
+  if (prompt !== '') parts.push({ text: prompt });
+  return parts;
 }

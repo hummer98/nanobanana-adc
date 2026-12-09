@@ -33,6 +33,24 @@ nanobanana-adc --prompt "..." --api-key "$GEMINI_API_KEY" -o out.png
 # Reference image — same character, new shot (repeat -r for up to 14 images)
 nanobanana-adc --prompt "the same person, surprised. bust shot" \
   -r master.png --aspect 3:4 -o surprised.png
+
+# --- Nano Banana 3 only (-m gemini-nano-banana-3) ---
+# Transparent cutout / sticker (RGBA PNG)
+nanobanana-adc -m gemini-nano-banana-3 --prompt "a banana sticker" --background transparent -o sticker.png
+
+# Layer decomposition: writes layers-0.png (background), layers-1.png, ...
+nanobanana-adc -m gemini-nano-banana-3 -r photo.jpg --thinking high \
+  --prompt "Decompose this image into numbered full-canvas layers." -o layers.png
+
+# Editable layered SVG: writes poster.svg + poster.png
+nanobanana-adc -m gemini-nano-banana-3 --svg --prompt "a flat vector poster" -o poster.svg
+
+# Masked edit (inpaint / outpaint): white mask pixels are regenerated
+nanobanana-adc -m gemini-nano-banana-3 -i photo.jpg --mask mask.png \
+  --prompt "Replace the masked area with a pear." -o edited.png
+
+# Upscale to 2K / 4K / 8K (no prompt)
+nanobanana-adc upscale -i small.jpg -s 4K -o large.png
 ```
 
 ## Options
@@ -41,11 +59,15 @@ nanobanana-adc --prompt "the same person, surprised. bust shot" \
 |-----------------|------------------------------|-----------------------------------------------------------------------------------|
 | `-p, --prompt`  | (required)                   | Prompt text.                                                                      |
 | `-o, --output`  | `output.png`                 | Output file path.                                                                 |
-| `-a, --aspect`  | `1:1`                        | `1:1` / `16:9` / `9:16` / `4:3` / `3:4` / `3:2` / `2:3` / `21:9` / `9:21` / `5:4`. |
-| `-s, --size`    | `1K`                         | `1K` / `2K` / `4K`.                                                               |
+| `-a, --aspect`  | `1:1`                        | `1:1` / `16:9` / `9:16` / `4:3` / `3:4` / `3:2` / `2:3` / `21:9` / `9:21` / `5:4` / `4:5` / `1:4` / `4:1` / `1:8` / `8:1` (valid set depends on the model). |
+| `-s, --size`    | `1K`                         | `1K` / `2K` / `4K` / `8K` (`8K`: `gemini-nano-banana-3` only).                    |
 | `-m, --model`   | `gemini-3-pro-image` | Override model id.                                                                |
 | `--api-key`     | —                            | Gemini API key. Falls back to `GEMINI_API_KEY` then ADC when omitted.             |
 | `-r, --reference` | —                          | Reference image for character-consistent generation. Repeatable, max 14 (PNG / JPEG / WebP). |
+| `--background`  | —                            | `transparent` (RGBA PNG cutout / sticker) or `opaque`. Needs `-m gemini-nano-banana-3`. |
+| `--svg`         | —                            | Layered editable SVG + PNG preview. Needs `-m gemini-nano-banana-3`. |
+| `-i, --image` + `--mask` | —                   | Masked edit: image plus PNG mask (white = regenerate). Always together. Needs `-m gemini-nano-banana-3`. |
+| `--thinking`    | —                            | `minimal` / `medium` / `high`. Needs a model with configurable thinking, e.g. `gemini-nano-banana-3`. |
 
 ## Environment variables
 

@@ -3,6 +3,54 @@
 All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+- Nano Banana 3 (`gemini-nano-banana-3`, GA 2026-12-08) is supported via
+  `--model gemini-nano-banana-3`. The default model is unchanged
+  (`gemini-3-pro-image`). Verified against both Vertex AI (ADC) and the
+  Gemini API (API key).
+- `--size 8K` (`gemini-nano-banana-3` only).
+- `--aspect` accepts `4:5`, `1:4`, `4:1`, `1:8` and `8:1`. The valid set
+  depends on the model; `gemini-nano-banana-3` rejects `9:21` with an API
+  error that lists the accepted values.
+- `--background transparent|opaque` mapped to `imageConfig.background`.
+  `transparent` returns an RGBA PNG with native alpha.
+- `--thinking minimal|medium|high` mapped to
+  `generationConfig.thinkingConfig.thinkingLevel`.
+- Multi-image responses (layer decomposition, multi-object cutouts) are saved
+  in full: the output path is numbered from 0 in response order
+  (`layers-0.png`, `layers-1.png`, …) and the completion line reports
+  `images=<n>`. Single-image calls write to the path as given, as before.
+- `--svg` (`imageConfig.task = "SVG_LAYERING"`): saves the layered, editable
+  SVG and its PNG preview as `<output>.svg` / `<output>.png`.
+- Masked editing — inpainting / outpainting: `--image <path>` + `--mask <png>`
+  (white = regenerate, black = keep), sent as `BASE_IMAGE` / `MASK` parts.
+- `upscale` subcommand (`imageConfig.task = "UPSCALE"`): `-i <image>`,
+  `-s 2K|4K|8K`; no prompt, keeps the source aspect ratio, defaults to
+  `gemini-nano-banana-3`.
+- Embedded PNG metadata gains `Background:` / `Thinking:` / `Edit: masked` /
+  `Task: upscale`, and the history record gains `background`, `thinking`,
+  `svg`, `task`, `image`, `mask` and `outputs` — each only when used.
+
+### Changed
+- ADC path: the CLI now asks Vertex AI for the encoding named by the output
+  extension (`imageConfig.imageOutputOptions.mimeType`: `.png` → PNG,
+  `.jpg` / `.jpeg` → JPEG). `gemini-nano-banana-3` returns JPEG by default,
+  which would have renamed the default `output.png` to `.jpg` and skipped the
+  PNG metadata. Side effect on every model: `-o out.jpg` now yields a real
+  JPEG instead of a PNG saved under a corrected `.png` name. The API-key path
+  is unchanged: there `gemini-nano-banana-3` returns JPEG (renamed to `.jpg`)
+  except for `--background transparent` and `--svg`.
+- Image editing (inpainting / outpainting, layers, upscaling) is no longer out
+  of scope (`CLAUDE.md`, `docs/seed.html` §10).
+- `doctor`: the `LOCATION_NOT_GLOBAL` warning text now names Nano Banana 3
+  alongside Gemini 3 Pro Image.
+
+### Fixed
+- Response parts flagged `thought` are no longer eligible to be saved as the
+  result image.
+
 ## [0.9.0] - 2026-10-06
 
 ### Added

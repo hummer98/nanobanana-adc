@@ -6,6 +6,7 @@ import { join } from 'node:path';
 
 import {
   MAX_REFERENCE_IMAGES,
+  assertMaskIsPng,
   assertReferenceCount,
   assertTotalInlineSize,
   buildContentParts,
@@ -122,4 +123,42 @@ test('buildContentParts: references precede the text part', () => {
     { inlineData: { mimeType: 'image/jpeg', data: 'BBB' } },
     { text: 'same person, surprised' },
   ]);
+});
+
+function ref(name: string, mimeType: ReferenceImage['mimeType']): ReferenceImage {
+  return { path: name, mimeType, base64: `b64-${name}`, byteLength: 1 };
+}
+
+test('buildContentParts: masked edit tags base image and mask, in order', () => {
+  const parts = buildContentParts('swap it for a pear', [ref('style.webp', 'image/webp')], {
+    base: ref('photo.jpg', 'image/jpeg'),
+    mask: ref('mask.png', 'image/png'),
+  });
+  assert.deepEqual(parts, [
+    {
+      inlineData: { mimeType: 'image/jpeg', data: 'b64-photo.jpg' },
+      imageMetadata: { referenceType: 'BASE_IMAGE' },
+    },
+    {
+      inlineData: { mimeType: 'image/png', data: 'b64-mask.png' },
+      imageMetadata: { referenceType: 'MASK' },
+    },
+    { inlineData: { mimeType: 'image/webp', data: 'b64-style.webp' } },
+    { text: 'swap it for a pear' },
+  ]);
+});
+
+test('buildContentParts: upscale sends the bare image and no text part', () => {
+  assert.deepEqual(
+    buildContentParts('', [], { base: ref('small.jpg', 'image/jpeg') }),
+    [{ inlineData: { mimeType: 'image/jpeg', data: 'b64-small.jpg' } }],
+  );
+});
+
+test('assertMaskIsPng: rejects a non-PNG mask with the path in the message', () => {
+  assert.doesNotThrow(() => assertMaskIsPng(ref('mask.png', 'image/png')));
+  assert.throws(
+    () => assertMaskIsPng(ref('mask.jpg', 'image/jpeg')),
+    /\[reference\] mask must be a PNG.*mask\.jpg is image\/jpeg/,
+  );
 });
