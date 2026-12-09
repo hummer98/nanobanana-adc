@@ -2,9 +2,11 @@
 
 English · [日本語](./README.ja.md)
 
-![nanobanana-adc — Gemini 3 Pro Image CLI with Application Default Credentials (ADC) support](docs/generated/readme-hero.png)
+![nanobanana-adc — Gemini image CLI (Nano Banana Pro / Nano Banana 3) with Application Default Credentials (ADC) support](docs/generated/readme-hero.png)
 
-> Gemini 3 Pro Image (Nano Banana Pro) CLI with first-class Application Default Credentials (ADC) support — use Vertex AI from CI, Cloud Run, or any gcloud-authenticated workstation without handing out API keys.
+> Gemini image CLI for **Nano Banana Pro** (`gemini-3-pro-image`, the default) and **Nano Banana 3** (`gemini-nano-banana-3`) with first-class Application Default Credentials (ADC) support — use Vertex AI from CI, Cloud Run, or any gcloud-authenticated workstation without handing out API keys.
+>
+> **Nano Banana 3 ready** (since 0.10.0): transparent backgrounds, layer decomposition, layered SVG, masked edits (inpaint / outpaint) and upscaling up to 8K — all over ADC. See [Nano Banana 3](#nano-banana-3-transparency-layers-svg-masked-edits-upscaling).
 
 ## Why ADC? Why this CLI?
 
@@ -25,7 +27,8 @@ ADC and Vertex AI primer — start here if you are new to either:
 - [Application Default Credentials — overview](https://cloud.google.com/docs/authentication/application-default-credentials) — what ADC is and how Google's client libraries discover credentials.
 - [Set up Application Default Credentials](https://cloud.google.com/docs/authentication/provide-credentials-adc) — how to provide ADC for local development, services, and CI.
 - [Vertex AI generative AI documentation](https://cloud.google.com/vertex-ai/generative-ai/docs) — Vertex AI's generative model surface, including image generation.
-- [Gemini 3 Pro Image (Nano Banana Pro) on Vertex AI](https://cloud.google.com/vertex-ai/generative-ai/docs/models/gemini/3-pro-image) — the model this CLI calls.
+- [Gemini 3 Pro Image (Nano Banana Pro) on Vertex AI](https://cloud.google.com/vertex-ai/generative-ai/docs/models/gemini/3-pro-image) — the model this CLI calls by default.
+- [Nano Banana 3 on Vertex AI](https://docs.cloud.google.com/gemini/platform/models/gemini/nano-banana-3) — `gemini-nano-banana-3`, selected with `--model`; required for the editing features.
 - [google-auth-library-nodejs](https://github.com/googleapis/google-auth-library-nodejs) — the official Node.js library this CLI uses to obtain ADC tokens.
 - [Workload Identity Federation](https://cloud.google.com/iam/docs/workload-identity-federation) — keyless authentication from GitHub Actions, GitLab, AWS, and other external workloads.
 

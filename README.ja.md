@@ -2,9 +2,11 @@
 
 [English](./README.md) · 日本語
 
-![nanobanana-adc — Application Default Credentials (ADC) で動く Gemini 3 Pro Image CLI](docs/generated/readme-hero.png)
+![nanobanana-adc — Application Default Credentials (ADC) で動く Gemini 画像 CLI（Nano Banana Pro / Nano Banana 3）](docs/generated/readme-hero.png)
 
-> Gemini 3 Pro Image（Nano Banana Pro）の CLI。ADC（Application Default Credentials）を第一級サポートし、CI・Cloud Run・gcloud 認証済みワークステーションから API キーを配布せずに Vertex AI を利用できます。
+> **Nano Banana Pro**（`gemini-3-pro-image`、既定）と **Nano Banana 3**（`gemini-nano-banana-3`）に対応した Gemini 画像 CLI。ADC（Application Default Credentials）を第一級サポートし、CI・Cloud Run・gcloud 認証済みワークステーションから API キーを配布せずに Vertex AI を利用できます。
+>
+> **Nano Banana 3 対応**（0.10.0 以降）: 透過背景、レイヤー分解、レイヤー付き SVG、マスク編集（inpaint / outpaint）、最大 8K のアップスケールを ADC 経路で利用できます。詳細は [Nano Banana 3](#nano-banana-3-透過レイヤーsvgマスク編集アップスケール) を参照してください。
 
 ## なぜ ADC？ なぜこの CLI？
 
@@ -23,7 +25,8 @@ ADC と Vertex AI の前提知識（リンクは英語ドキュメント）:
 - [Application Default Credentials — 概要](https://cloud.google.com/docs/authentication/application-default-credentials) — ADC とは何か、Google のクライアントライブラリが認証情報をどう検出するか。
 - [ADC のセットアップ](https://cloud.google.com/docs/authentication/provide-credentials-adc) — ローカル開発・サーバ・CI での ADC の与え方。
 - [Vertex AI generative AI ドキュメント](https://cloud.google.com/vertex-ai/generative-ai/docs) — Vertex AI の生成系モデル一覧。画像生成も含む。
-- [Gemini 3 Pro Image (Nano Banana Pro) on Vertex AI](https://cloud.google.com/vertex-ai/generative-ai/docs/models/gemini/3-pro-image) — 本 CLI が呼び出すモデル。
+- [Gemini 3 Pro Image (Nano Banana Pro) on Vertex AI](https://cloud.google.com/vertex-ai/generative-ai/docs/models/gemini/3-pro-image) — 本 CLI が既定で呼び出すモデル。
+- [Nano Banana 3 on Vertex AI](https://docs.cloud.google.com/gemini/platform/models/gemini/nano-banana-3) — `gemini-nano-banana-3`。`--model` で指定します。編集系の機能に必要です。
 - [google-auth-library-nodejs](https://github.com/googleapis/google-auth-library-nodejs) — 本 CLI が ADC トークン取得に使う公式 Node.js ライブラリ。
 - [Workload Identity Federation](https://cloud.google.com/iam/docs/workload-identity-federation) — GitHub Actions / GitLab / AWS など外部ワークロードからの鍵レス認証。
 
