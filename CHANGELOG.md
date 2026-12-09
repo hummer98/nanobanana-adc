@@ -3,6 +3,15 @@
 All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.10.1] - 2026-12-09
+
+### Changed
+- README / README.ja, the Claude Code skill description and the npm / plugin
+  metadata now state Nano Banana 3 (`gemini-nano-banana-3`) support up front,
+  alongside Nano Banana Pro. The skill also triggers for editing requests
+  (transparent background, layers, SVG, masked edits, upscaling). No behaviour
+  change; the default model is still `gemini-3-pro-image`.
+
 ## [0.10.0] - 2026-12-09
 
 ### Added

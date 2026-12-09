@@ -12,7 +12,7 @@
       "name": "nanobanana-adc",
       "source": "./",
       "description": "Gemini image CLI (Nano Banana Pro / Nano Banana 3) with ADC support for Vertex AI",
-      "version": "0.10.0",
+      "version": "0.10.1",
       "author": {
         "name": "hummer98"
       },

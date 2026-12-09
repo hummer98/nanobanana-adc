@@ -1,6 +1,6 @@
 {
   "name": "nanobanana-adc",
-  "version": "0.10.0",
+  "version": "0.10.1",
   "description": "Gemini image CLI (Nano Banana Pro / Nano Banana 3) with Application Default Credentials (ADC) support for Vertex AI",
   "license": "MIT",
   "keywords": [
