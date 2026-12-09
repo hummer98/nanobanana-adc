@@ -3,7 +3,7 @@
 All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [0.10.0] - 2026-12-09
 
 ### Added
 - Nano Banana 3 (`gemini-nano-banana-3`, GA 2026-12-08) is supported via
