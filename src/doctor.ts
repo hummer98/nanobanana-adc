@@ -389,7 +389,7 @@ export function warnLocationNotGlobal(ctx: WarnCtx): DoctorWarning | null {
     code: 'LOCATION_NOT_GLOBAL',
     severity: 'warn',
     message:
-      `GOOGLE_CLOUD_LOCATION=${loc} — Gemini 3 Pro Image is served only at 'global'. ` +
+      `GOOGLE_CLOUD_LOCATION=${loc} — Gemini 3 Pro Image and Nano Banana 3 are served only at 'global'. ` +
       `Set GOOGLE_CLOUD_LOCATION=global.`,
   };
 }

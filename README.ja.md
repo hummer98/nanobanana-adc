@@ -118,12 +118,17 @@ nanobanana-adc -p "同じ部屋にいる二人。引きの構図" \
 |--------|------|--------|------|
 | `--prompt` | `-p` | —（必須） | プロンプト文字列。 |
 | `--output` | `-o` | `output.png` | 出力ファイルパス。 |
-| `--aspect` | `-a` | `1:1` | アスペクト比。1:1, 16:9, 9:16, 4:3, 3:4, 3:2, 2:3, 21:9, 9:21, 5:4 のいずれか。 |
-| `--size` | `-s` | `1K` | 画像サイズ。1K, 2K, 4K のいずれか。 |
+| `--aspect` | `-a` | `1:1` | アスペクト比。1:1, 16:9, 9:16, 4:3, 3:4, 3:2, 2:3, 21:9, 9:21, 5:4, 4:5, 1:4, 4:1, 1:8, 8:1 のいずれか。有効な比率はモデルによって異なります（例: `gemini-nano-banana-3` は 9:21 を拒否）。API のエラーに受け付ける値の一覧が出ます。 |
+| `--size` | `-s` | `1K` | 画像サイズ。1K, 2K, 4K, 8K のいずれか。8K は `gemini-nano-banana-3` のみ。 |
 | `--model` | `-m` | `gemini-3-pro-image` | モデル ID。 |
 | `--api-key` | — | — | 明示的に渡す Gemini API キー（環境変数・ADC より優先）。 |
 | `--reference` | `-r` | — | キャラクター一貫性のための参照画像パス。複数回指定可能、最大 14 枚（PNG / JPEG / WebP）。 |
 | `--person-generation` | — | — | 人物生成の制御。`ALLOW_ALL` / `ALLOW_ADULT` / `ALLOW_NONE` のいずれか（大文字小文字を問わず受け付け）。未指定時はモデル既定。**現状は Vertex AI (ADC) 経路専用** — API キー認証では警告を出して無視されます。 |
+| `--background` | — | — | `transparent` でネイティブアルファ付きの RGBA PNG を出力、`opaque` で不透明な背景を強制。未指定時はモデル任せ。`gemini-nano-banana-3` のみ。 |
+| `--thinking` | — | — | thinking レベル。`minimal` / `medium` / `high`。未指定時はモデル既定。thinking を設定できるモデル（`gemini-nano-banana-3` など）向けで、thinking トークンは課金対象です。 |
+| `--svg` | — | — | 編集可能なレイヤー付き SVG と PNG プレビューを返す（`<出力名>.svg` + `<出力名>.png`）。`gemini-nano-banana-3` のみ。 |
+| `--image` | `-i` | — | 編集対象の画像。`--mask` と組で指定します。`gemini-nano-banana-3` のみ。 |
+| `--mask` | — | — | `--image` 用の PNG マスク。白い部分がプロンプトに従って再生成され、黒い部分は保持されます。 |
 | `--no-embed-metadata` | — | 埋め込む | PNG への AIview 互換 `tEXt parameters` チャンクの埋め込みを無効化。JPEG 出力では元々埋め込みません（本リリースでは JPEG への埋め込みは対象外）。 |
 | `--no-history` | — | 追記する | この呼び出し（プロンプトを含む）を[履歴ファイル](#履歴history)に追記しない。 |
 
@@ -150,9 +155,58 @@ nanobanana-adc \
   完了行にも `references=<n>` が出力されます。
 
 これは参照画像を条件にした**新規生成**であり、マスクベースの編集ではありません。
-inpainting / outpainting は引き続きスコープ外です。
+inpainting / outpainting は下記の `--image` + `--mask` を使ってください。
 
 > `--person-generation` についての注記: 現状は Vertex AI (ADC) 経路でのみ受理されます。`--api-key` / `GEMINI_API_KEY` 経路で利用される AI Studio v1beta エンドポイントは、v0.6.0 時点の Gemini 3 Pro Image においてこのフィールドを認識せず `400 Unknown name "personGeneration"` を返しました。また、AI Studio の一部 API キー Tier では `ALLOW_ALL` が 400 エラーで弾かれるとの報告もあります（Gemini API 経路での再現は未確認）。そのため API キー認証時、CLI はこのフィールドを送信しません。stderr に `[generate] warning: ...` を 1 行出力してフラグを無視し、モデル既定のまま生成します。フラグを有効にしたい場合は ADC 経路を利用してください。
+
+### Nano Banana 3: 透過・レイヤー・SVG・マスク編集・アップスケール
+
+以下は `--model gemini-nano-banana-3` が必要で、Vertex AI（ADC）経路と API キー経路の両方で
+動作確認済みです。API キー経路では、`--background transparent` と `--svg` を除き出力は JPEG
+（`.jpg` として保存）になります。
+
+```bash
+# 透過ステッカー / 切り抜き（RGBA PNG）
+nanobanana-adc -m gemini-nano-banana-3 -p "笑顔のバナナのステッカー" \
+  --background transparent -o sticker.png
+
+# レイヤー分解 — レイヤーごとに 1 ファイル: layers-0.png（背景）、
+# layers-1.png, layers-2.png, ...（透過の前景レイヤー）
+nanobanana-adc -m gemini-nano-banana-3 -r photo.jpg --thinking high \
+  -p "Decompose this image into numbered full-canvas layers: layer 0 the inpainted background, then one transparent layer per foreground object." \
+  -o layers.png
+
+# 複数オブジェクトの切り抜き — 指定した順に 1 オブジェクト 1 枚の透過 PNG
+nanobanana-adc -m gemini-nano-banana-3 -r photo.jpg --background transparent \
+  -p "りんごとカップを、その順で別々の切り抜き画像として抽出して" -o cutout.png
+
+# 編集可能なレイヤー付き SVG（+ PNG プレビュー）: poster.svg と poster.png
+nanobanana-adc -m gemini-nano-banana-3 --svg \
+  -p "'FRESH APPLES' という見出しのフラットなベクターポスター" -o poster.svg
+
+# マスク編集（inpainting / outpainting）: マスクの白い部分が再生成される
+nanobanana-adc -m gemini-nano-banana-3 -i photo.jpg --mask mask.png \
+  -p "マスク部分を熟した洋梨に置き換えて" -o edited.png
+
+# 既存画像を 2K / 4K / 8K にアップスケール（プロンプト不要）
+nanobanana-adc upscale -i small.jpg -s 4K -o large.png
+```
+
+- **1 回の応答に複数の画像**（レイヤー・切り抜き）が含まれる場合はすべて保存します。
+  出力パスは応答順に 0 始まりで連番になり（`-o layers.png` → `layers-0.png`,
+  `layers-1.png`, …）、完了行に `images=<n>` が出ます。1 枚だけの場合は従来どおり
+  指定したパスにそのまま保存します。
+- **`--svg`** は、指定した拡張子にかかわらず `<出力名>.svg` と `<出力名>.png` を
+  書き出します。単発リクエスト専用で、1 分程度かかります。
+- **`--image` と `--mask`** は必ず組で指定します。マスクは元画像と同じ寸法の PNG で、
+  白 = 編集対象、黒 = 保持です。
+  結果は元画像のキャンバスを保ち、`--aspect` は送信されません。outpainting では、元画像を目的のキャンバスサイズに
+  自分で余白付きに広げ、新しい領域を白く塗ったマスクを用意します。マスクなしで
+  画像を条件として渡したい場合は `--reference` を使ってください。
+- **`upscale`** の既定モデルは `gemini-nano-banana-3`（このタスクを持つ唯一のモデル）で、
+  プロンプトは取らず、元画像のアスペクト比を保ちます。
+- レイヤー分解と SVG は 1〜2 分かかることがあります。thinking トークンは課金対象で、
+  返ってきた画像は 1 枚ごとに出力画像として課金されます。
 
 ### モデル一覧
 
@@ -162,6 +216,8 @@ inpainting / outpainting は引き続きスコープ外です。
 
 | モデル ID | 通称 | 備考 |
 |-----------|------|------|
+| `gemini-nano-banana-3` | Nano Banana 3 | 2026-12-08 GA。最大 8K、ネイティブ透過（`--background transparent`）、thinking レベル指定（`--thinking`）。Vertex AI では **global エンドポイント専用**。Gemini API に無料枠はありません。 |
+| `gemini-nano-banana-2.1` | Nano Banana 2.1 | Flash 級の速度とコスト。最大 4K。 |
 | `gemini-3-pro-image`（既定） | Nano Banana Pro | GA。推論重視・最大 4K。Vertex AI では **global エンドポイント専用**（`GOOGLE_CLOUD_LOCATION=global` が必要）。 |
 | `gemini-3.1-flash-image` | Nano Banana 2 | Pro より低コスト・低レイテンシ。 |
 | `gemini-3.1-flash-lite-image` | Nano Banana 2 Lite | 最速・最安。出力は 1K。 |
@@ -233,6 +289,7 @@ nanobanana-adc -p "private prompt" --no-embed-metadata -o out.png
 | `status`, `error` | `"ok"` または `"error"`。失敗した呼び出しもエラーメッセージ付きで記録されます。 |
 | `prompt` | プロンプト全文。 |
 | `model`, `aspect`, `size`, `personGeneration` | 生成設定（`personGeneration` は未指定、または API キー認証で無視された場合は `null`）。 |
+| `background`, `thinking`, `svg`, `task`, `image`, `mask`, `outputs` | 使用時のみ出力: `--background` / `--thinking` の値、`svg: true`、`task: "upscale"`、`--image` / `--mask` の絶対パス、複数ファイルを書き出した場合の `outputs`（全ファイル。このとき `output` は 1 枚目）。`upscale` とマスク編集の呼び出しでは `aspect` は `source` になります。 |
 | `references` | `--reference` 画像の絶対パス。 |
 | `output` | 実際に書き込んだ絶対パス（`.png` → `.jpg` 補正後。失敗時は `null`）。 |
 | `mime` | API が返した MIME タイプ。 |

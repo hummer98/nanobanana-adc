@@ -6,8 +6,16 @@ import { join } from 'node:path';
 import { deflateSync } from 'node:zlib';
 
 import {
+  ASPECT_MAP,
+  SIZE_PX,
+  buildGenerationConfig,
+  collectImages,
+  generate,
+  planOutputPaths,
   buildImageConfig,
   buildParametersString,
+  outputMimeTypeForPath,
+  resolveOutputMimeType,
   resolvePersonGeneration,
   resolveOutputPath,
   resolveMimeType,
@@ -76,6 +84,90 @@ test('buildImageConfig: includes personGeneration when provided', () => {
       personGeneration: 'ALLOW_ADULT',
     }),
     { aspectRatio: '1:1', imageSize: '1K', personGeneration: 'ALLOW_ADULT' },
+  );
+});
+
+test('Nano Banana 3: 8K and the new aspect ratios are accepted', () => {
+  assert.equal(SIZE_PX['8K'], 8192);
+  for (const aspect of ['4:5', '1:4', '4:1', '1:8', '8:1'] as const) {
+    assert.equal(ASPECT_MAP[aspect], aspect);
+  }
+  assert.deepEqual(buildImageConfig({ aspect: '1:8', size: '8K' }), {
+    aspectRatio: '1:8',
+    imageSize: '8K',
+  });
+});
+
+test('buildImageConfig: background is upper-cased, omitted by default', () => {
+  assert.equal(
+    buildImageConfig({ aspect: '1:1', size: '1K', background: 'transparent' })
+      .background,
+    'TRANSPARENT',
+  );
+  assert.equal(
+    buildImageConfig({ aspect: '1:1', size: '1K', background: 'opaque' })
+      .background,
+    'OPAQUE',
+  );
+  assert.equal(
+    'background' in buildImageConfig({ aspect: '1:1', size: '1K' }),
+    false,
+  );
+});
+
+test('buildImageConfig: outputMimeType becomes imageOutputOptions', () => {
+  assert.deepEqual(
+    buildImageConfig({ aspect: '1:1', size: '1K', outputMimeType: 'image/png' }),
+    {
+      aspectRatio: '1:1',
+      imageSize: '1K',
+      imageOutputOptions: { mimeType: 'image/png' },
+    },
+  );
+});
+
+test('outputMimeTypeForPath: follows the extension, undefined when unknown', () => {
+  assert.equal(outputMimeTypeForPath('out.png'), 'image/png');
+  assert.equal(outputMimeTypeForPath('dir/OUT.PNG'), 'image/png');
+  assert.equal(outputMimeTypeForPath('out.jpg'), 'image/jpeg');
+  assert.equal(outputMimeTypeForPath('out.jpeg'), 'image/jpeg');
+  assert.equal(outputMimeTypeForPath('out.webp'), undefined);
+  assert.equal(outputMimeTypeForPath('out'), undefined);
+});
+
+test('resolveOutputMimeType: sent on the ADC path only', () => {
+  assert.equal(resolveOutputMimeType('adc', 'out.png'), 'image/png');
+  assert.equal(resolveOutputMimeType('api-key', 'out.png'), undefined);
+});
+
+test('buildGenerationConfig: unchanged request shape when no new flag is used', () => {
+  assert.deepEqual(buildGenerationConfig({ aspect: '16:9', size: '2K' }), {
+    responseModalities: ['IMAGE'],
+    imageConfig: { aspectRatio: '16:9', imageSize: '2K' },
+  });
+});
+
+test('buildGenerationConfig: thinking maps to thinkingConfig.thinkingLevel', () => {
+  assert.deepEqual(
+    buildGenerationConfig({ aspect: '1:1', size: '1K', thinking: 'high' })
+      .thinkingConfig,
+    { thinkingLevel: 'HIGH' },
+  );
+});
+
+test('buildParametersString: Background / Thinking tokens appended when set', () => {
+  const s = buildParametersString({
+    prompt: 'a fox',
+    sizePx: 1024,
+    model: 'gemini-nano-banana-3',
+    aspect: '4:5',
+    background: 'transparent',
+    thinking: 'minimal',
+    referenceCount: 2,
+  });
+  assert.equal(
+    s,
+    'a fox\nSteps: 1, Sampler: gemini, Size: 1024x1024, Model: gemini-nano-banana-3, Aspect: 4:5, Background: transparent, Thinking: minimal, References: 2',
   );
 });
 
@@ -324,4 +416,139 @@ test('writeImage: creates parent directory if missing', async () => {
   const png = makeMinimalPngBuffer();
   await writeImage(outPath, png, 'image/png', null);
   assert.ok(existsSync(outPath));
+});
+
+test('collectImages: keeps every result image, skips thoughts and non-image parts', () => {
+  const parts = [
+    { toolCall: {} },
+    { text: 'here are your layers' },
+    { thought: true, inlineData: { data: 'VEhPVUdIVA==', mimeType: 'image/png' } },
+    { inlineData: { data: 'QQ==', mimeType: 'image/svg+xml' } },
+    { inlineData: { data: '', mimeType: 'image/png' } },
+    { inlineData: { data: 'Qg==', mimeType: 'image/png' } },
+  ];
+  assert.deepEqual(collectImages(parts), [
+    { base64: 'QQ==', mimeType: 'image/svg+xml' },
+    { base64: 'Qg==', mimeType: 'image/png' },
+  ]);
+  assert.deepEqual(collectImages([{ text: 'no image' } as object]), []);
+});
+
+test('planOutputPaths: a single image behaves exactly like resolveOutputPath', () => {
+  assert.deepEqual(planOutputPaths('out.png', ['image/png']), {
+    paths: ['out.png'],
+    warning: null,
+  });
+  const r = planOutputPaths('out.png', ['image/jpeg']);
+  assert.deepEqual(r.paths, ['out.jpg']);
+  assert.match(r.warning ?? '', /saving to out\.jpg instead of out\.png/);
+});
+
+test('planOutputPaths: several images of one type are numbered from 0', () => {
+  assert.deepEqual(
+    planOutputPaths('dir/layers.png', ['image/png', 'image/png', 'image/png']),
+    {
+      paths: ['dir/layers-0.png', 'dir/layers-1.png', 'dir/layers-2.png'],
+      warning: null,
+    },
+  );
+});
+
+test('planOutputPaths: SVG + PNG preview share the base name, unnumbered', () => {
+  for (const userPath of ['poster.svg', 'poster.png', 'poster']) {
+    assert.deepEqual(
+      planOutputPaths(userPath, ['image/svg+xml', 'image/png']),
+      { paths: ['poster.svg', 'poster.png'], warning: null },
+    );
+  }
+});
+
+test('planOutputPaths: mixed types number only the colliding ones', () => {
+  assert.deepEqual(
+    planOutputPaths('a.JPEG', ['image/jpeg', 'image/png', 'image/jpeg']).paths,
+    ['a-0.JPEG', 'a.png', 'a-1.JPEG'],
+  );
+});
+
+test('resolveMimeType: sniffs SVG when the mime is absent', () => {
+  assert.equal(
+    resolveMimeType(undefined, Buffer.from('<?xml version="1.0"?><svg xmlns="x">')),
+    'image/svg+xml',
+  );
+  assert.equal(resolveMimeType(undefined, Buffer.from('  <svg>')), 'image/svg+xml');
+});
+
+test('--svg: sets imageConfig.task and never requests an output encoding', () => {
+  assert.equal(
+    buildImageConfig({ aspect: '1:1', size: '1K', svg: true }).task,
+    'SVG_LAYERING',
+  );
+  assert.equal('task' in buildImageConfig({ aspect: '1:1', size: '1K' }), false);
+  assert.equal(resolveOutputMimeType('adc', 'out.png', true), undefined);
+});
+
+test('upscale: imageConfig carries the task and no aspect ratio', () => {
+  assert.deepEqual(
+    buildImageConfig({ aspect: '1:1', size: '4K', upscale: true }),
+    { imageSize: '4K', task: 'UPSCALE' },
+  );
+});
+
+test('buildParametersString: upscale replaces Aspect with Task; masked edit is noted', () => {
+  assert.equal(
+    buildParametersString({
+      prompt: '',
+      sizePx: 2048,
+      model: 'gemini-nano-banana-3',
+      aspect: '1:1',
+      upscale: true,
+    }),
+    '\nSteps: 1, Sampler: gemini, Size: 2048x2048, Model: gemini-nano-banana-3, Task: upscale',
+  );
+  assert.match(
+    buildParametersString({
+      prompt: 'a pear',
+      sizePx: 1024,
+      model: 'gemini-nano-banana-3',
+      aspect: '1:1',
+      masked: true,
+    }),
+    /Model: gemini-nano-banana-3, Edit: masked$/,
+  );
+});
+
+test('generate: --mask without --image and --image without --mask fail before auth', async () => {
+  const base = {
+    prompt: 'x',
+    aspect: '1:1' as const,
+    size: '1K' as const,
+    model: 'gemini-nano-banana-3',
+    output: 'never-written.png',
+    embedMetadata: true,
+    history: false,
+  };
+  const deps = {
+    resolveAuth: async () => {
+      throw new Error('auth must not be reached');
+    },
+  };
+  await assert.rejects(
+    generate({ ...base, mask: 'm.png' }, deps),
+    /--mask requires --image/,
+  );
+  await assert.rejects(
+    generate({ ...base, image: 'a.png' }, deps),
+    /--image requires --mask/,
+  );
+  await assert.rejects(
+    generate({ ...base, upscale: true }, deps),
+    /upscale requires an input image/,
+  );
+});
+
+test('masked edit: no aspectRatio is sent, so a non-square source keeps its canvas', () => {
+  assert.deepEqual(
+    buildImageConfig({ aspect: '1:1', size: '1K', mask: 'mask.png' }),
+    { imageSize: '1K' },
+  );
 });

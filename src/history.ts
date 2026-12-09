@@ -40,8 +40,21 @@ export interface HistoryRecord {
   aspect: string;
   size: string;
   personGeneration: string | null;
+  /** Present only when `--background` / `--thinking` were passed. */
+  background?: string;
+  thinking?: string;
+  /** `true` on `--svg` calls only. */
+  svg?: true;
+  /** `upscale` on `upscale` calls only. */
+  task?: string;
+  /** Edited / upscaled input image and its mask (absolute paths), when used. */
+  image?: string;
+  mask?: string;
   references: string[];
+  /** First file written; see `outputs` when the call produced several. */
   output: string | null;
+  /** Every file written, present only when there was more than one. */
+  outputs?: string[];
   mime: string | null;
   authRoute: HistoryAuthRoute | null;
   project?: string;
@@ -63,6 +76,15 @@ export interface HistoryRecordInput {
   aspect: string;
   size: string;
   personGeneration?: string;
+  background?: string;
+  thinking?: string;
+  svg?: boolean;
+  task?: string;
+  /** Input image / mask as typed; resolved against `cwd`. */
+  image?: string;
+  mask?: string;
+  /** Every path written; recorded only when there is more than one. */
+  outputs?: readonly string[];
   /** Reference paths as typed; resolved against `cwd`. */
   references?: readonly string[];
   /** Path actually written (after the png → jpg rename), or null on failure. */
@@ -181,8 +203,19 @@ export function buildHistoryRecord(input: HistoryRecordInput): HistoryRecord {
     aspect: input.aspect,
     size: input.size,
     personGeneration: input.personGeneration ?? null,
+    ...(input.background !== undefined ? { background: input.background } : {}),
+    ...(input.thinking !== undefined ? { thinking: input.thinking } : {}),
+    ...(input.svg ? { svg: true as const } : {}),
+    ...(input.task !== undefined ? { task: input.task } : {}),
+    ...(input.image !== undefined
+      ? { image: resolve(input.cwd, input.image) }
+      : {}),
+    ...(input.mask !== undefined ? { mask: resolve(input.cwd, input.mask) } : {}),
     references: (input.references ?? []).map((p) => resolve(input.cwd, p)),
     output: input.output === null ? null : resolve(input.cwd, input.output),
+    ...(input.outputs && input.outputs.length > 1
+      ? { outputs: input.outputs.map((p) => resolve(input.cwd, p)) }
+      : {}),
     mime: input.mime,
     authRoute: input.authRoute,
     ...(input.authRoute === 'adc' && input.project !== undefined

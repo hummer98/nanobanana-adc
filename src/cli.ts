@@ -6,6 +6,11 @@ import {
   assertAspect,
   assertPersonGeneration,
   PERSON_GENERATION_MODES,
+  BACKGROUND_MODES,
+  THINKING_LEVELS,
+  GENERATE_SIZES,
+  type Background,
+  type ThinkingLevel,
   type GenerateOptions,
   type GenerateSize,
 } from './generate.js';
@@ -17,7 +22,7 @@ import {
   type DoctorEnv,
 } from './doctor.js';
 import { runAuthLogin, type LoginCliOptions } from './auth-login.js';
-import { DEFAULT_MODEL } from './models.js';
+import { DEFAULT_MODEL, UPSCALE_MODEL } from './models.js';
 
 const CLI_VERSION = '0.9.0';
 
@@ -109,12 +114,12 @@ program
   .option('-o, --output <path>', 'output file path', 'output.png')
   .option(
     '-a, --aspect <ratio>',
-    'aspect ratio (1:1, 16:9, 9:16, 4:3, 3:4, 3:2, 2:3, 21:9, 9:21, 5:4)',
+    'aspect ratio (1:1, 16:9, 9:16, 4:3, 3:4, 3:2, 2:3, 21:9, 9:21, 5:4, 4:5, 1:4, 4:1, 1:8, 8:1)',
     '1:1',
   )
   .addOption(
-    new Option('-s, --size <size>', 'image size')
-      .choices(['1K', '2K', '4K'])
+    new Option('-s, --size <size>', 'image size (8K: gemini-nano-banana-3 only)')
+      .choices([...GENERATE_SIZES])
       .default('1K'),
   )
   .option('-m, --model <id>', 'model id', DEFAULT_MODEL)
@@ -141,6 +146,32 @@ program
         return upper;
       }),
   )
+  .addOption(
+    new Option(
+      '--background <mode>',
+      'background of the output; transparent returns an RGBA PNG (gemini-nano-banana-3 only; default: model decides)',
+    ).choices([...BACKGROUND_MODES]),
+  )
+  .addOption(
+    new Option(
+      '--thinking <level>',
+      'thinking level (models with configurable thinking, e.g. gemini-nano-banana-3; default: model default)',
+    ).choices([...THINKING_LEVELS]),
+  )
+  .option(
+    '-i, --image <path>',
+    'image to edit; use together with --mask (gemini-nano-banana-3 only)',
+    nonEmpty('--image'),
+  )
+  .option(
+    '--mask <path>',
+    'PNG mask for --image: white pixels are regenerated from the prompt, black pixels are kept (inpainting / outpainting)',
+    nonEmpty('--mask'),
+  )
+  .option(
+    '--svg',
+    'return a layered, editable SVG plus a PNG preview, saved as <output>.svg / <output>.png (gemini-nano-banana-3 only)',
+  )
   .option(
     '--no-embed-metadata',
     'do not embed AIview-compatible parameters metadata (PNG only; default: embed)',
@@ -157,6 +188,11 @@ program
     model: string;
     apiKey?: string;
     personGeneration?: string;
+    background?: Background;
+    thinking?: ThinkingLevel;
+    svg?: boolean;
+    image?: string;
+    mask?: string;
     embedMetadata: boolean;
     history: boolean;
     reference: string[];
@@ -170,6 +206,11 @@ program
       size: opts.size as GenerateSize,
       model: opts.model,
       apiKey: opts.apiKey,
+      ...(opts.background ? { background: opts.background } : {}),
+      ...(opts.thinking ? { thinking: opts.thinking } : {}),
+      ...(opts.svg ? { svg: true } : {}),
+      ...(opts.image ? { image: opts.image } : {}),
+      ...(opts.mask ? { mask: opts.mask } : {}),
       embedMetadata: opts.embedMetadata,
       references: opts.reference,
       history: opts.history,
@@ -182,6 +223,51 @@ program
     }
 
     await generate(generateOptions);
+  });
+
+program
+  .command('upscale')
+  .description('Upscale an existing image to 2K / 4K / 8K (gemini-nano-banana-3)')
+  .requiredOption('-i, --image <path>', 'image to upscale (required)', nonEmpty('--image'))
+  .option('-o, --output <path>', 'output file path', 'output.png')
+  .addOption(
+    new Option('-s, --size <size>', 'target size')
+      .choices(['2K', '4K', '8K'])
+      .default('2K'),
+  )
+  .option('-m, --model <id>', 'model id', UPSCALE_MODEL)
+  .option('--api-key <key>', 'Gemini API key (falls back to GEMINI_API_KEY / ADC)')
+  .option(
+    '--no-embed-metadata',
+    'do not embed AIview-compatible parameters metadata (PNG only; default: embed)',
+  )
+  .option(
+    '--no-history',
+    'do not append this call to the history file (default: append)',
+  )
+  .action(async (opts: {
+    image: string;
+    output: string;
+    size: string;
+    model: string;
+    apiKey?: string;
+    embedMetadata: boolean;
+    history: boolean;
+  }) => {
+    await generate({
+      // The upscale task takes no prompt and keeps the source aspect ratio.
+      prompt: '',
+      aspect: '1:1',
+      upscale: true,
+      image: opts.image,
+      output: opts.output,
+      size: opts.size as GenerateSize,
+      model: opts.model,
+      apiKey: opts.apiKey,
+      embedMetadata: opts.embedMetadata,
+      history: opts.history,
+      cliVersion: CLI_VERSION,
+    });
   });
 
 program

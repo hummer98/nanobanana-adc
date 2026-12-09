@@ -86,7 +86,7 @@
   <tr>
     <td>スコープ外</td>
     <td>画像編集 / バッチ生成 / MCP サーバ化</td>
-    <td><b>変更なし</b>。依然としてスコープ外（§9）</td>
+    <td>画像編集は 2026-12-09 に<b>スコープ内へ変更</b>。バッチ生成 / MCP サーバ化は依然としてスコープ外（§10）</td>
   </tr>
 </table>
 
@@ -271,16 +271,13 @@ nanobanana-adc auth login --config-dir ./gcloud-ci --quota-project my-proj
 <p>以下は<b>初版から一貫してスコープ外</b>である。別リポジトリまたは feature flag で検討する。</p>
 
 <ul>
-  <li>画像編集モード（inpainting / outpainting）</li>
   <li>バッチ生成（ファイルからプロンプトリストを読む）</li>
   <li>MCP サーバーとしての配布</li>
 </ul>
 
-<p><b>補足（issue #14, 2026-08-19）</b>: <code>--reference</code>（参照画像入力）は
-上記「画像編集モード」には含まれない。マスクを取って既存画像の一部を書き換える編集ではなく、
-参照画像を条件として与える<b>新規生成</b>（キャラクター一貫性）であり、
-<code>generateContent</code> の <code>contents[].parts[]</code> に <code>inline_data</code> を
-足すだけで実現できる。inpainting / outpainting は引き続きスコープ外。</p>
+<p><b>変更（2026-12-09）</b>: 初版からスコープ外としていた「画像編集モード（inpainting / outpainting）」を
+<b>スコープ内</b>に変更した。マスク編集に加え、透過背景・レイヤー分解・アップスケールなど
+既存画像を入力とする編集系機能も対象とする。ADC 経路で動くことが前提である点は変わらない。</p>
 
 <h2 id="sec-priority">11. 優先順位</h2>
 
@@ -290,7 +287,7 @@ nanobanana-adc auth login --config-dir ./gcloud-ci --quota-project my-proj
   <tr><td class="c">2</td><td>モデル互換性</td><td>新しい Gemini image モデル id / region への追従</td></tr>
   <tr><td class="c">3</td><td>配布経路の整備</td><td>npm / Claude Code plugin / marketplace のどれか一方でも壊れたら修正</td></tr>
   <tr><td class="c">4</td><td>ドキュメント</td><td>README / README.ja.md / CHANGELOG を挙動と同期</td></tr>
-  <tr><td class="c">5</td><td>新機能</td><td>§10 のとおりスコープ外</td></tr>
+  <tr><td class="c">5</td><td>新機能</td><td>画像編集はスコープ内。バッチ生成 / MCP サーバ化は §10 のとおりスコープ外</td></tr>
 </table>
 
 <p class="src">出典: <code>docs/seed.md</code>（初版 2026-04-24, 本文書に置換）／ <code>CLAUDE.md</code> ／ <code>CHANGELOG.md</code> v0.4.0–v0.7.0 + Unreleased ／ <code>src/cli.ts</code> ／ <code>src/models.ts</code> ／ <code>package.json</code> v0.7.0 ／ <code>.claude-plugin/plugin.json</code></p>

@@ -120,12 +120,17 @@ nanobanana-adc -p "the two of them in the same room, wide shot" \
 |------|-------|---------|-------------|
 | `--prompt` | `-p` | — (required) | Prompt text. |
 | `--output` | `-o` | `output.png` | Output file path. |
-| `--aspect` | `-a` | `1:1` | Aspect ratio. One of 1:1, 16:9, 9:16, 4:3, 3:4, 3:2, 2:3, 21:9, 9:21, 5:4. |
-| `--size` | `-s` | `1K` | Image size. One of 1K, 2K, 4K. |
+| `--aspect` | `-a` | `1:1` | Aspect ratio. One of 1:1, 16:9, 9:16, 4:3, 3:4, 3:2, 2:3, 21:9, 9:21, 5:4, 4:5, 1:4, 4:1, 1:8, 8:1. Which ratios are valid depends on the model — e.g. `gemini-nano-banana-3` rejects 9:21; the API error lists the accepted values. |
+| `--size` | `-s` | `1K` | Image size. One of 1K, 2K, 4K, 8K. 8K is `gemini-nano-banana-3` only. |
 | `--model` | `-m` | `gemini-3-pro-image` | Model ID. |
 | `--api-key` | — | — | Explicit Gemini API key (overrides env and ADC). |
 | `--reference` | `-r` | — | Reference image path for character-consistent generation. Repeatable, up to 14 images (PNG / JPEG / WebP). |
 | `--person-generation` | — | — | Control person generation. One of `ALLOW_ALL`, `ALLOW_ADULT`, `ALLOW_NONE` (case-insensitive). Omit to use the model default. **Currently Vertex AI (ADC) only** — under API-key auth the flag is ignored with a warning. |
+| `--background` | — | — | `transparent` returns an RGBA PNG with native alpha; `opaque` forces a solid background. Omit to let the model decide. `gemini-nano-banana-3` only. |
+| `--thinking` | — | — | Thinking level: `minimal`, `medium` or `high`. Omit to use the model default. For models with configurable thinking (e.g. `gemini-nano-banana-3`); thinking tokens are billed. |
+| `--svg` | — | — | Return a layered, editable SVG plus a PNG preview (`<output>.svg` + `<output>.png`). `gemini-nano-banana-3` only. |
+| `--image` | `-i` | — | Image to edit. Must be combined with `--mask`. `gemini-nano-banana-3` only. |
+| `--mask` | — | — | PNG mask for `--image`: white pixels are regenerated from the prompt, black pixels are kept. |
 | `--no-embed-metadata` | — | embed | Disable embedding of the AIview-compatible `tEXt parameters` chunk in PNG output. JPEG output is unaffected (metadata is never embedded into JPEG in this release). |
 | `--no-history` | — | append | Do not append this call (including its prompt) to the [history file](#history). |
 
@@ -153,10 +158,59 @@ nanobanana-adc \
 - When references are used, the embedded PNG metadata gains a `References: <n>`
   field and the completion line reports `references=<n>`.
 
-This is reference-conditioned **generation**, not mask-based editing;
-inpainting / outpainting remain out of scope.
+This is reference-conditioned **generation**, not mask-based editing; for
+inpainting / outpainting see `--image` + `--mask` below.
 
 > Note on `--person-generation`: currently accepted on the Vertex AI (ADC) path. The AI Studio v1beta endpoint used by the `--api-key` / `GEMINI_API_KEY` path did not recognize this field for Gemini 3 Pro Image as of v0.6.0 and returned `400 Unknown name "personGeneration"`. There are also reports that some AI Studio API-key tiers may reject `ALLOW_ALL` with a 400 error (not yet confirmed for the Gemini API path). Under API-key auth the CLI therefore does not send the field: it prints a one-line `[generate] warning: ...` to stderr, ignores the flag, and generates with the model default. Use the ADC path if you need the flag to take effect.
+
+### Nano Banana 3: transparency, layers, SVG, masked edits, upscaling
+
+These features need `--model gemini-nano-banana-3` and were verified on both
+the Vertex AI (ADC) and API-key paths. On the API-key path the output is JPEG
+(saved as `.jpg`) except for `--background transparent` and `--svg`.
+
+```bash
+# Transparent sticker / cutout (RGBA PNG)
+nanobanana-adc -m gemini-nano-banana-3 -p "a sticker of a smiling banana" \
+  --background transparent -o sticker.png
+
+# Layer decomposition — one file per layer: layers-0.png (background),
+# layers-1.png, layers-2.png, ... (transparent foreground layers)
+nanobanana-adc -m gemini-nano-banana-3 -r photo.jpg --thinking high \
+  -p "Decompose this image into numbered full-canvas layers: layer 0 the inpainted background, then one transparent layer per foreground object." \
+  -o layers.png
+
+# Multi-object cutouts — one transparent PNG per object, in the order asked
+nanobanana-adc -m gemini-nano-banana-3 -r photo.jpg --background transparent \
+  -p "Extract the apple and the cup as two separate cutouts, in that order." -o cutout.png
+
+# Layered, editable SVG (+ a flattened PNG preview): poster.svg and poster.png
+nanobanana-adc -m gemini-nano-banana-3 --svg \
+  -p "a flat vector poster with the headline 'FRESH APPLES'" -o poster.svg
+
+# Masked edit (inpainting / outpainting): white mask pixels are regenerated
+nanobanana-adc -m gemini-nano-banana-3 -i photo.jpg --mask mask.png \
+  -p "Replace the masked area with a ripe pear." -o edited.png
+
+# Upscale an existing image to 2K / 4K / 8K (no prompt)
+nanobanana-adc upscale -i small.jpg -s 4K -o large.png
+```
+
+- **Several images in one response** (layers, cutouts) are all saved. The
+  output path is numbered from 0 in response order — `-o layers.png` writes
+  `layers-0.png`, `layers-1.png`, … — and the completion line reports
+  `images=<n>`. A single image is written to the path as given, as before.
+- **`--svg`** writes `<output>.svg` and `<output>.png` whatever extension you
+  pass. It is single-turn and slow (about a minute).
+- **`--image` + `--mask`** must be used together. The mask must be a PNG of
+  the same dimensions as the image: white = editable, black = kept. The
+  result keeps the canvas of the input image; `--aspect` is not sent. For
+  outpainting, pad the image to the target canvas yourself and paint the new
+  area white. To condition on an image *without* a mask, use `--reference`.
+- **`upscale`** defaults to `gemini-nano-banana-3` (the only model with the
+  task), takes no prompt and keeps the source aspect ratio.
+- Layer decomposition and SVG can take one to two minutes; thinking tokens are
+  billed and every returned image is billed as an output image.
 
 ### Models
 
@@ -165,6 +219,8 @@ so newly released ids work without an upgrade. Current image models:
 
 | Model ID | Also known as | Notes |
 |----------|---------------|-------|
+| `gemini-nano-banana-3` | Nano Banana 3 | GA since 2026-12-08. Up to 8K, native transparency (`--background transparent`), configurable thinking (`--thinking`). Served **only from the global endpoint** on Vertex AI. No free tier on the Gemini API. |
+| `gemini-nano-banana-2.1` | Nano Banana 2.1 | Flash-class speed and cost, up to 4K. |
 | `gemini-3-pro-image` (default) | Nano Banana Pro | GA. Reasoning-heavy, up to 4K. On Vertex AI it is served **only from the global endpoint** — set `GOOGLE_CLOUD_LOCATION=global`. |
 | `gemini-3.1-flash-image` | Nano Banana 2 | Cheaper and lower-latency than Pro. |
 | `gemini-3.1-flash-lite-image` | Nano Banana 2 Lite | Fastest / cheapest tier, 1K output. |
@@ -204,6 +260,10 @@ To opt out:
 nanobanana-adc -p "private prompt" --no-embed-metadata -o out.png
 ```
 
+On the ADC path the CLI asks Vertex AI for the format named by the output
+extension (`.png` → PNG, `.jpg` / `.jpeg` → JPEG), so `-o out.png` stays a PNG
+even on models whose default encoding is JPEG (`gemini-nano-banana-3`).
+
 Note: AI Studio (`--api-key` / `GEMINI_API_KEY`) returns `image/jpeg`. In
 that case the output extension is auto-corrected to `.jpg` and metadata
 embedding is skipped (JPEG APP1/APP13 support is out of scope for v0.3.0).
@@ -232,7 +292,8 @@ Each line records the values as resolved, not as typed:
 | `timestamp` | Start of the call, ISO 8601 with UTC offset. |
 | `status`, `error` | `"ok"` or `"error"`; failed calls are logged too, with the error message. |
 | `prompt` | Full prompt text. |
-| `model`, `aspect`, `size`, `personGeneration` | Generation settings (`personGeneration` is `null` when not set, or when it was ignored under API-key auth). |
+| `model`, `aspect`, `size`, `personGeneration` | Generation settings (`personGeneration` is `null` when not set, or when it was ignored under API-key auth). `aspect` is `source` on `upscale` and masked-edit calls. |
+| `background`, `thinking`, `svg`, `task`, `image`, `mask`, `outputs` | Present only when used: `--background` / `--thinking` values, `svg: true`, `task: "upscale"`, the absolute paths of `--image` / `--mask`, and `outputs` (every file written) when a call produced more than one — `output` is then the first of them. |
 | `references` | Absolute paths of the `--reference` images. |
 | `output` | Absolute path actually written, after any `.png` → `.jpg` correction (`null` on failure). |
 | `mime` | MIME type returned by the API. |

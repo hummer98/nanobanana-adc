@@ -4,8 +4,11 @@ import { GoogleGenerativeAI } from '@google/generative-ai';
 import { resolveAuth, type AuthResult } from './auth.js';
 import { insertTextChunkBeforeIend } from './png.js';
 import {
+  assertMaskIsPng,
+  assertTotalInlineSize,
   buildContentParts,
   loadReferenceImages,
+  type EditInputs,
   type ReferenceImage,
 } from './reference.js';
 import {
@@ -19,7 +22,10 @@ import {
 type AdcAuth = Extract<AuthResult, { mode: 'adc' }>;
 type ApiKeyAuth = Extract<AuthResult, { mode: 'api-key' }>;
 
-export type GenerateSize = '1K' | '2K' | '4K';
+export const GENERATE_SIZES = ['1K', '2K', '4K', '8K'] as const;
+
+/** `8K` is accepted by Nano Banana 3 (`gemini-nano-banana-3`) only. */
+export type GenerateSize = (typeof GENERATE_SIZES)[number];
 
 export type GenerateAspect =
   | '1:1'
@@ -27,7 +33,9 @@ export type GenerateAspect =
   | '4:3'  | '3:4'
   | '3:2'  | '2:3'
   | '21:9' | '9:21'
-  | '5:4';
+  | '5:4'  | '4:5'
+  | '1:4'  | '4:1'
+  | '1:8'  | '8:1';
 
 export const PERSON_GENERATION_MODES = [
   'ALLOW_ALL',
@@ -37,6 +45,19 @@ export const PERSON_GENERATION_MODES = [
 
 export type PersonGeneration = (typeof PERSON_GENERATION_MODES)[number];
 
+/**
+ * `imageConfig.background`. `transparent` returns an RGBA PNG (native alpha);
+ * omitting the flag leaves the model default (`auto`). Nano Banana 3 only.
+ */
+export const BACKGROUND_MODES = ['transparent', 'opaque'] as const;
+
+export type Background = (typeof BACKGROUND_MODES)[number];
+
+/** `generationConfig.thinkingConfig.thinkingLevel`; omitted = model default. */
+export const THINKING_LEVELS = ['minimal', 'medium', 'high'] as const;
+
+export type ThinkingLevel = (typeof THINKING_LEVELS)[number];
+
 export interface GenerateOptions {
   prompt: string;
   aspect: GenerateAspect;
@@ -45,6 +66,26 @@ export interface GenerateOptions {
   output: string;
   apiKey?: string;
   personGeneration?: PersonGeneration;
+  background?: Background;
+  thinking?: ThinkingLevel;
+  /**
+   * Ask for a layered, editable SVG (`imageConfig.task = "SVG_LAYERING"`).
+   * The response carries the SVG plus a flattened PNG preview; both are saved.
+   * Nano Banana 3 only.
+   */
+  svg?: boolean;
+  /**
+   * The image to edit. With `mask` it is a masked edit (inpainting /
+   * outpainting); with `upscale` it is the image to upscale.
+   */
+  image?: string;
+  /** PNG mask for `image`: white pixels are editable. Requires `image`. */
+  mask?: string;
+  /**
+   * Upscale `image` to `size` (`imageConfig.task = "UPSCALE"`). Takes no
+   * prompt and no aspect ratio — the source ratio is kept. Nano Banana 3 only.
+   */
+  upscale?: boolean;
   embedMetadata: boolean;
   /** Reference image paths for character-consistent generation (max 14). */
   references?: string[];
@@ -73,12 +114,18 @@ export const ASPECT_MAP: Record<GenerateAspect, string> = {
   '21:9': '21:9',
   '9:21': '9:21',
   '5:4':  '5:4',
+  '4:5':  '4:5',
+  '1:4':  '1:4',
+  '4:1':  '4:1',
+  '1:8':  '1:8',
+  '8:1':  '8:1',
 };
 
 export const SIZE_PX: Record<GenerateSize, number> = {
   '1K': 1024,
   '2K': 2048,
   '4K': 4096,
+  '8K': 8192,
 };
 
 export function assertAspect(value: string): asserts value is GenerateAspect {
@@ -105,7 +152,13 @@ export interface ParametersStringOptions {
   model: string;
   aspect: GenerateAspect;
   personGeneration?: PersonGeneration;
+  background?: Background;
+  thinking?: ThinkingLevel;
   referenceCount?: number;
+  /** Masked edit: adds `Edit: masked` and drops `Aspect` (the source's is kept). */
+  masked?: boolean;
+  /** Upscale: adds `Task: upscale` and drops `Aspect` (the source's is kept). */
+  upscale?: boolean;
 }
 
 export function buildParametersString(opts: ParametersStringOptions): string {
@@ -114,13 +167,23 @@ export function buildParametersString(opts: ParametersStringOptions): string {
     'Sampler: gemini',
     `Size: ${opts.sizePx}x${opts.sizePx}`,
     `Model: ${opts.model}`,
-    `Aspect: ${opts.aspect}`,
+    ...(opts.upscale ? ['Task: upscale'] : []),
+    ...(opts.upscale || opts.masked ? [] : [`Aspect: ${opts.aspect}`]),
   ];
   if (opts.personGeneration) {
     parts.push(`Person generation: ${opts.personGeneration}`);
   }
+  if (opts.background) {
+    parts.push(`Background: ${opts.background}`);
+  }
+  if (opts.thinking) {
+    parts.push(`Thinking: ${opts.thinking}`);
+  }
   if (opts.referenceCount) {
     parts.push(`References: ${opts.referenceCount}`);
+  }
+  if (opts.masked) {
+    parts.push('Edit: masked');
   }
   return `${opts.prompt}\n${parts.join(', ')}`;
 }
@@ -142,19 +205,115 @@ export function resolvePersonGeneration(
 }
 
 export interface ImageConfig {
-  aspectRatio: string;
+  /** Absent on the upscale task, which keeps the source aspect ratio. */
+  aspectRatio?: string;
   imageSize: GenerateSize;
   personGeneration?: PersonGeneration;
+  background?: 'TRANSPARENT' | 'OPAQUE';
+  imageOutputOptions?: { mimeType: OutputMimeType };
+  task?: 'SVG_LAYERING' | 'UPSCALE';
 }
 
-export function buildImageConfig(
-  options: Pick<GenerateOptions, 'aspect' | 'size' | 'personGeneration'>,
-): ImageConfig {
+export type OutputMimeType = 'image/png' | 'image/jpeg';
+
+/**
+ * The encoding to ask Vertex AI for, taken from the output file extension.
+ * Nano Banana 3 returns JPEG unless told otherwise, which would rename the
+ * default `output.png` to `.jpg` and drop the PNG-only metadata; asking for
+ * the format the user named keeps `-o x.png` a PNG on every model. Unknown or
+ * missing extensions leave the choice to the model.
+ */
+export function outputMimeTypeForPath(path: string): OutputMimeType | undefined {
+  const ext = extname(path).toLowerCase();
+  if (ext === '.png') return 'image/png';
+  if (ext === '.jpg' || ext === '.jpeg') return 'image/jpeg';
+  return undefined;
+}
+
+export interface ImageConfigOptions
+  extends Pick<
+    GenerateOptions,
+    | 'aspect'
+    | 'size'
+    | 'personGeneration'
+    | 'background'
+    | 'svg'
+    | 'upscale'
+    | 'mask'
+  > {
+  /** Vertex AI only — see `resolveOutputMimeType`. */
+  outputMimeType?: OutputMimeType;
+}
+
+// Like `personGeneration`, `imageConfig.imageOutputOptions` is only verified
+// against Vertex AI, so it is never sent on the API-key path.
+export function resolveOutputMimeType(
+  mode: AuthResult['mode'],
+  output: string,
+  svg = false,
+): OutputMimeType | undefined {
+  // The SVG task fixes its own encodings (SVG + PNG preview).
+  if (svg) return undefined;
+  return mode === 'adc' ? outputMimeTypeForPath(output) : undefined;
+}
+
+/**
+ * Masked edits and upscales work on the canvas of the input image, so no
+ * `aspectRatio` is sent — the `--aspect` default (`1:1`) would otherwise be
+ * imposed on a non-square source.
+ */
+export function keepsSourceAspect(
+  options: Pick<GenerateOptions, 'upscale' | 'mask'>,
+): boolean {
+  return Boolean(options.upscale || options.mask);
+}
+
+export function buildImageConfig(options: ImageConfigOptions): ImageConfig {
   return {
-    aspectRatio: ASPECT_MAP[options.aspect],
+    ...(keepsSourceAspect(options)
+      ? {}
+      : { aspectRatio: ASPECT_MAP[options.aspect] }),
     imageSize: options.size,
     ...(options.personGeneration
       ? { personGeneration: options.personGeneration }
+      : {}),
+    ...(options.background
+      ? {
+          background: options.background.toUpperCase() as
+            | 'TRANSPARENT'
+            | 'OPAQUE',
+        }
+      : {}),
+    ...(options.outputMimeType
+      ? { imageOutputOptions: { mimeType: options.outputMimeType } }
+      : {}),
+    ...(options.svg ? { task: 'SVG_LAYERING' as const } : {}),
+    ...(options.upscale ? { task: 'UPSCALE' as const } : {}),
+  };
+}
+
+export interface GenerationConfig {
+  responseModalities: ['IMAGE'];
+  imageConfig: ImageConfig;
+  thinkingConfig?: { thinkingLevel: 'MINIMAL' | 'MEDIUM' | 'HIGH' };
+}
+
+/** The `generationConfig` both auth paths send; identical by construction. */
+export function buildGenerationConfig(
+  options: ImageConfigOptions & Pick<GenerateOptions, 'thinking'>,
+): GenerationConfig {
+  return {
+    responseModalities: ['IMAGE'],
+    imageConfig: buildImageConfig(options),
+    ...(options.thinking
+      ? {
+          thinkingConfig: {
+            thinkingLevel: options.thinking.toUpperCase() as
+              | 'MINIMAL'
+              | 'MEDIUM'
+              | 'HIGH',
+          },
+        }
       : {}),
   };
 }
@@ -162,11 +321,13 @@ export function buildImageConfig(
 const EXT_FOR_MIME: Record<string, string> = {
   'image/png': '.png',
   'image/jpeg': '.jpg',
+  'image/svg+xml': '.svg',
 };
 
 const ACCEPTED_EXTS_FOR_MIME: Record<string, Set<string>> = {
   'image/png': new Set(['.png']),
   'image/jpeg': new Set(['.jpg', '.jpeg']),
+  'image/svg+xml': new Set(['.svg']),
 };
 
 export function resolveOutputPath(
@@ -186,6 +347,47 @@ export function resolveOutputPath(
     `[generate] warning: API returned ${mimeType}; ` +
     `saving to ${newPath} instead of ${userPath}`;
   return { path: newPath, warning };
+}
+
+/**
+ * Where each image of a response is written.
+ *
+ * One image keeps the historical behaviour (`resolveOutputPath`, including its
+ * extension-correction warning). Several images — layers, multi-object
+ * cutouts, an SVG with its PNG preview — each take the user's path with the
+ * extension of their own mime type; images that would collide are numbered
+ * from 0 in response order (`out-0.png`, `out-1.png`, …), so layer 0 is the
+ * background the model returns first.
+ */
+export function planOutputPaths(
+  userPath: string,
+  mimeTypes: readonly string[],
+): { paths: string[]; warning: string | null } {
+  if (mimeTypes.length <= 1) {
+    const { path, warning } = resolveOutputPath(
+      userPath,
+      mimeTypes[0] ?? 'application/octet-stream',
+    );
+    return { paths: mimeTypes.length === 1 ? [path] : [], warning };
+  }
+  const currentExt = extname(userPath);
+  const base = currentExt ? userPath.slice(0, -currentExt.length) : userPath;
+  const exts = mimeTypes.map((mime) => {
+    const accepted = ACCEPTED_EXTS_FOR_MIME[mime];
+    return accepted?.has(currentExt.toLowerCase())
+      ? currentExt
+      : (EXT_FOR_MIME[mime] ?? '.bin');
+  });
+  const perExt = new Map<string, number>();
+  for (const ext of exts) perExt.set(ext, (perExt.get(ext) ?? 0) + 1);
+  const next = new Map<string, number>();
+  const paths = exts.map((ext) => {
+    if (perExt.get(ext) === 1) return base + ext;
+    const i = next.get(ext) ?? 0;
+    next.set(ext, i + 1);
+    return `${base}-${i}${ext}`;
+  });
+  return { paths, warning: null };
 }
 
 export function resolveMimeType(
@@ -215,6 +417,10 @@ export function resolveMimeType(
     sample[2] === 0xff
   ) {
     return 'image/jpeg';
+  }
+  const head = sample.subarray(0, 256).toString('utf8').trimStart();
+  if (head.startsWith('<svg') || (head.startsWith('<?xml') && head.includes('<svg'))) {
+    return 'image/svg+xml';
   }
   return 'application/octet-stream';
 }
@@ -254,8 +460,34 @@ export async function writeImage(
 interface GeneratedImage {
   base64: string;
   mimeType: string | undefined;
+}
+
+interface GeneratedResponse {
+  /** Every result image, in response order (never empty). */
+  images: GeneratedImage[];
   /** `usageMetadata` from the response, passed through for the history log. */
   usage: unknown;
+}
+
+interface ResponsePart {
+  thought?: boolean;
+  inlineData?: { data?: string; mimeType?: string };
+}
+
+/**
+ * Collect the result images of a response. Interim "thought images" and the
+ * non-image parts (text, toolCall / toolResponse on the SVG task) are skipped.
+ */
+export function collectImages(parts: readonly ResponsePart[]): GeneratedImage[] {
+  const images: GeneratedImage[] = [];
+  for (const p of parts) {
+    if (p.thought) continue;
+    const data = p.inlineData?.data;
+    if (typeof data === 'string' && data.length > 0) {
+      images.push({ base64: data, mimeType: p.inlineData?.mimeType });
+    }
+  }
+  return images;
 }
 
 /** What the history record needs from a run, filled in as the run progresses. */
@@ -263,6 +495,8 @@ interface GenerateTrace {
   auth?: AuthResult;
   mimeType?: string;
   outputPath?: string;
+  /** Every path written; more than one for layers / cutouts / SVG. */
+  outputPaths?: string[];
   usage?: unknown;
 }
 
@@ -270,7 +504,8 @@ async function generateViaVertexFetch(
   auth: AdcAuth,
   options: GenerateOptions,
   references: readonly ReferenceImage[],
-): Promise<GeneratedImage> {
+  edit: EditInputs | undefined,
+): Promise<GeneratedResponse> {
   const { accessToken, project, location } = auth;
 
   const host =
@@ -284,12 +519,19 @@ async function generateViaVertexFetch(
 
   const body = {
     contents: [
-      { role: 'user', parts: buildContentParts(options.prompt, references) },
+      {
+        role: 'user',
+        parts: buildContentParts(options.prompt, references, edit),
+      },
     ],
-    generationConfig: {
-      responseModalities: ['IMAGE'],
-      imageConfig: buildImageConfig(options),
-    },
+    generationConfig: buildGenerationConfig({
+      ...options,
+      outputMimeType: resolveOutputMimeType(
+        auth.mode,
+        options.output,
+        options.svg,
+      ),
+    }),
   };
 
   let res: Response;
@@ -319,46 +561,37 @@ async function generateViaVertexFetch(
   const json = (await res.json()) as {
     candidates?: Array<{
       content?: {
-        parts?: Array<{ inlineData?: { data?: string; mimeType?: string } }>;
+        parts?: ResponsePart[];
       };
     }>;
     usageMetadata?: unknown;
   };
 
-  const parts = json.candidates?.[0]?.content?.parts ?? [];
-  for (const p of parts) {
-    const data = p.inlineData?.data;
-    if (typeof data === 'string' && data.length > 0) {
-      return {
-        base64: data,
-        mimeType: p.inlineData?.mimeType,
-        usage: json.usageMetadata,
-      };
-    }
+  const images = collectImages(json.candidates?.[0]?.content?.parts ?? []);
+  if (images.length === 0) {
+    throw new Error('[generate] response contained no image data');
   }
-  throw new Error('[generate] response contained no image data');
+  return { images, usage: json.usageMetadata };
 }
 
 async function generateViaSdk(
   auth: ApiKeyAuth,
   options: GenerateOptions,
   references: readonly ReferenceImage[],
-): Promise<GeneratedImage> {
+  edit: EditInputs | undefined,
+): Promise<GeneratedResponse> {
   const client = new GoogleGenerativeAI(auth.apiKey);
 
   const model = client.getGenerativeModel({
     model: options.model,
-    generationConfig: {
-      responseModalities: ['IMAGE'],
-      imageConfig: buildImageConfig(options),
-    } as any,
+    generationConfig: buildGenerationConfig(options) as any,
   });
 
   let result;
   try {
     result = await model.generateContent([
-      ...buildContentParts(options.prompt, references),
-    ]);
+      ...buildContentParts(options.prompt, references, edit),
+    ] as any);
   } catch (err) {
     throw new Error(
       `[generate] API error: ${(err as Error).message}`,
@@ -366,17 +599,13 @@ async function generateViaSdk(
     );
   }
 
-  const parts = result.response.candidates?.[0]?.content?.parts ?? [];
-  for (const p of parts) {
-    if ('inlineData' in p && p.inlineData?.data) {
-      return {
-        base64: p.inlineData.data,
-        mimeType: p.inlineData.mimeType,
-        usage: result.response.usageMetadata,
-      };
-    }
+  const images = collectImages(
+    (result.response.candidates?.[0]?.content?.parts ?? []) as ResponsePart[],
+  );
+  if (images.length === 0) {
+    throw new Error('[generate] response contained no image data');
   }
-  throw new Error('[generate] response contained no image data');
+  return { images, usage: result.response.usageMetadata };
 }
 
 export async function generate(
@@ -403,15 +632,23 @@ export async function generate(
       cwd: deps.cwd ?? process.cwd(),
       prompt: options.prompt,
       model: options.model,
-      aspect: options.aspect,
+      // Masked edits and upscales send no aspect ratio; the source's is kept.
+      aspect: keepsSourceAspect(options) ? 'source' : options.aspect,
       size: options.size,
       // As resolved: under API-key auth the value is never sent (#13).
       personGeneration: auth
         ? resolvePersonGeneration(auth.mode, options.personGeneration)
             .personGeneration
         : options.personGeneration,
+      background: options.background,
+      thinking: options.thinking,
+      svg: options.svg,
+      image: options.image,
+      mask: options.mask,
+      task: options.upscale ? 'upscale' : undefined,
       references: options.references,
       output: trace.outputPath ?? null,
+      outputs: trace.outputPaths,
       mime: trace.mimeType ?? null,
       authRoute: auth?.route ?? null,
       ...(auth?.mode === 'adc'
@@ -444,7 +681,28 @@ async function runGenerate(
   trace: GenerateTrace,
   startedAt: number,
 ): Promise<void> {
+  if (options.mask && !options.image) {
+    throw new Error('[generate] --mask requires --image (the image to edit)');
+  }
+  if (options.image && !options.mask && !options.upscale) {
+    throw new Error(
+      '[generate] --image requires --mask; to condition on an image without a mask use --reference',
+    );
+  }
+  if (options.upscale && !options.image) {
+    throw new Error('[generate] upscale requires an input image');
+  }
+
   const references = await loadReferenceImages(options.references ?? []);
+  let edit: EditInputs | undefined;
+  if (options.image) {
+    const [base, mask] = await loadReferenceImages(
+      options.mask ? [options.image, options.mask] : [options.image],
+    );
+    if (mask) assertMaskIsPng(mask);
+    edit = { base: base!, ...(mask ? { mask } : {}) };
+    assertTotalInlineSize([...references, base!, ...(mask ? [mask] : [])]);
+  }
 
   const auth = await (deps.resolveAuth ?? resolveAuth)(options.apiKey);
   trace.auth = auth;
@@ -462,19 +720,21 @@ async function runGenerate(
     ...(personGeneration ? { personGeneration } : {}),
   };
 
-  const { base64, mimeType: declaredMime, usage } =
+  const { images, usage } =
     auth.mode === 'adc'
-      ? await generateViaVertexFetch(auth, effective, references)
-      : await generateViaSdk(auth, effective, references);
+      ? await generateViaVertexFetch(auth, effective, references, edit)
+      : await generateViaSdk(auth, effective, references, edit);
   trace.usage = usage;
 
-  const imageBytes = Buffer.from(base64, 'base64');
-  const mimeType = resolveMimeType(declaredMime, imageBytes);
-  trace.mimeType = mimeType;
+  const decoded = images.map((image) => {
+    const bytes = Buffer.from(image.base64, 'base64');
+    return { bytes, mimeType: resolveMimeType(image.mimeType, bytes) };
+  });
+  trace.mimeType = decoded[0]!.mimeType;
 
-  const { path: actualOutputPath, warning: pathWarning } = resolveOutputPath(
+  const { paths, warning: pathWarning } = planOutputPaths(
     options.output,
-    mimeType,
+    decoded.map((d) => d.mimeType),
   );
   if (pathWarning) {
     process.stderr.write(`${pathWarning}\n`);
@@ -487,34 +747,48 @@ async function runGenerate(
         model: options.model,
         aspect: options.aspect,
         ...(personGeneration ? { personGeneration } : {}),
+        ...(options.background ? { background: options.background } : {}),
+        ...(options.thinking ? { thinking: options.thinking } : {}),
         ...(references.length > 0
           ? { referenceCount: references.length }
           : {}),
+        ...(edit?.mask ? { masked: true } : {}),
+        ...(options.upscale ? { upscale: true } : {}),
       })
     : null;
 
-  const payloadForWrite = mimeType === 'image/png' ? payload : null;
-
-  if (options.embedMetadata && mimeType !== 'image/png') {
+  // Only a lone non-PNG result is worth a warning: an SVG next to its PNG
+  // preview is the expected shape, not a degraded one.
+  if (
+    options.embedMetadata &&
+    decoded.length === 1 &&
+    decoded[0]!.mimeType !== 'image/png'
+  ) {
     process.stderr.write(
       '[generate] warning: metadata embedding skipped for non-PNG output ' +
-        `(mime=${mimeType}); use the ADC path for PNG + metadata\n`,
+        `(mime=${decoded[0]!.mimeType}); use the ADC path for PNG + metadata\n`,
     );
   }
 
-  const { actualPath } = await writeImage(
-    actualOutputPath,
-    imageBytes,
-    mimeType,
-    payloadForWrite,
-  );
-  trace.outputPath = actualPath;
+  const written: string[] = [];
+  trace.outputPaths = written;
+  for (const [i, image] of decoded.entries()) {
+    const { actualPath } = await writeImage(
+      paths[i]!,
+      image.bytes,
+      image.mimeType,
+      image.mimeType === 'image/png' ? payload : null,
+    );
+    written.push(actualPath);
+    trace.outputPath ??= actualPath;
+  }
 
   const elapsed = Date.now() - startedAt;
   const referenceField =
     references.length > 0 ? ` | references=${references.length}` : '';
+  const imagesField = written.length > 1 ? ` | images=${written.length}` : '';
   console.log(
-    `[generate] done | output=${actualPath} | model=${options.model}` +
-      `${referenceField} | elapsed_ms=${elapsed}`,
+    `[generate] done | output=${written.join(',')} | model=${options.model}` +
+      `${referenceField}${imagesField} | elapsed_ms=${elapsed}`,
   );
 }
