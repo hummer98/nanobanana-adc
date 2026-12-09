@@ -1,7 +1,7 @@
 {
   "name": "hummer98-nanobanana-adc",
   "metadata": {
-    "description": "Gemini 3 Pro Image (Nano Banana Pro) CLI with Application Default Credentials (ADC) support for Vertex AI, distributed as a Claude Code plugin."
+    "description": "Gemini image CLI (Nano Banana Pro / Nano Banana 3) with Application Default Credentials (ADC) support for Vertex AI, distributed as a Claude Code plugin."
   },
   "owner": {
     "name": "hummer98",
@@ -11,7 +11,7 @@
     {
       "name": "nanobanana-adc",
       "source": "./",
-      "description": "Gemini 3 Pro Image (Nano Banana Pro) CLI with ADC support for Vertex AI",
+      "description": "Gemini image CLI (Nano Banana Pro / Nano Banana 3) with ADC support for Vertex AI",
       "version": "0.10.0",
       "author": {
         "name": "hummer98"
@@ -21,9 +21,11 @@
       "keywords": [
         "gemini",
         "nano-banana-pro",
+        "nano-banana-3",
         "vertex-ai",
         "adc",
         "image-generation",
+        "image-editing",
         "claude-code-plugin"
       ]
     }

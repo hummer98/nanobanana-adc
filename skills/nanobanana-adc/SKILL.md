@@ -1,11 +1,12 @@
 ---
 name: nanobanana-adc
-description: Generate images with Google's Nano Banana Pro (Gemini 3 Pro Image) using Application Default Credentials (ADC) or a GEMINI_API_KEY. Use this when the user asks to create, generate, draw, or render an image via Google / Vertex AI / Gemini.
+description: Generate and edit images with Google's Nano Banana Pro (Gemini 3 Pro Image) and Nano Banana 3 using Application Default Credentials (ADC) or a GEMINI_API_KEY. Use this when the user asks to create, generate, draw, or render an image via Google / Vertex AI / Gemini, or to edit one — transparent background / cutout / sticker, layer decomposition, layered SVG, masked inpaint / outpaint, or upscaling to 2K / 4K / 8K.
 ---
 
 # nanobanana-adc
 
-Image generation CLI built on Gemini 3 Pro Image (Nano Banana Pro). Unlike other
+Image generation and editing CLI built on Gemini 3 Pro Image (Nano Banana Pro,
+the default) and Nano Banana 3 (`-m gemini-nano-banana-3`). Unlike other
 Claude Code image skills, this one works with **Application Default Credentials
 (ADC)** on Vertex AI — required in enterprise / CI / Cloud Run / Cloud Build
 environments where `GEMINI_API_KEY` is not available.
@@ -16,6 +17,9 @@ Trigger this skill when the user wants to:
 - Create / generate / draw / render an image via Google or Vertex AI.
 - Use Gemini 3 Pro Image (`gemini-3-pro-image`) from a corporate GCP
   project that uses ADC instead of a bare API key.
+- Edit an existing image with Nano Banana 3 (`gemini-nano-banana-3`): remove
+  the background / make a transparent PNG, split it into layers, produce a
+  layered SVG, regenerate a masked region (inpaint / outpaint), or upscale it.
 - Fall back to `GEMINI_API_KEY` when ADC is not set up.
 
 ## Quick examples

@@ -1,7 +1,7 @@
 {
   "name": "nanobanana-adc",
   "version": "0.10.0",
-  "description": "Gemini 3 Pro Image (Nano Banana Pro) CLI with Application Default Credentials (ADC) support for Vertex AI. Works in enterprise / CI / Cloud Run environments where GEMINI_API_KEY is not available.",
+  "description": "Gemini image CLI for Nano Banana Pro (Gemini 3 Pro Image) and Nano Banana 3 with Application Default Credentials (ADC) support for Vertex AI. Generation plus Nano Banana 3 editing (transparency, layers, SVG, masked edits, upscaling). Works in enterprise / CI / Cloud Run environments where GEMINI_API_KEY is not available.",
   "author": {
     "name": "hummer98",
     "url": "https://github.com/hummer98"
@@ -14,11 +14,13 @@
     "gemini-3",
     "nano-banana",
     "nano-banana-pro",
+    "nano-banana-3",
     "vertex-ai",
     "adc",
     "application-default-credentials",
     "image-generation",
     "text-to-image",
+    "image-editing",
     "claude-code",
     "claude-code-plugin",
     "gcp",

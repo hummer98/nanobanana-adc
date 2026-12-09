@@ -104,7 +104,7 @@ export function buildAuthLoginCommand(
 
 const program = new Command()
   .name('nanobanana-adc')
-  .description('Gemini 3 Pro Image CLI with ADC support')
+  .description('Gemini image CLI (Nano Banana Pro / Nano Banana 3) with ADC support')
   .version(CLI_VERSION);
 
 program
