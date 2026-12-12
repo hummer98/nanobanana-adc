@@ -3,6 +3,15 @@
 All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Changed
+- `google-auth-library` 10.7.0 → 10.9.1. Upstream now honours
+  `CLOUDSDK_CONFIG` when locating the ADC well-known file and adds
+  `GOOGLE_APPLICATION_CREDENTIALS` context to credential load errors. The
+  11.x line requires Node ≥ 22, so this package stays on 10.x while
+  `engines.node` is `>=18`.
+
 ## [0.10.1] - 2026-12-09
 
 ### Changed
