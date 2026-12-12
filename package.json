@@ -58,9 +58,9 @@
     "google-auth-library": "10.7.0"
   },
   "devDependencies": {
-    "@types/node": "25.9.0",
-    "tsx": "4.22.2",
-    "typescript": "6.0.3"
+    "@types/node": "26.6.11",
+    "tsx": "4.23.15",
+    "typescript": "7.0.2"
   },
   "engines": {
     "node": ">=18"
