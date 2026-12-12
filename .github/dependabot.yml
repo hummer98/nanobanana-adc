@@ -16,6 +16,12 @@ updates:
       - dependency-name: commander
         update-types:
           - version-update:semver-major
+      # google-auth-library 11+ requires Node >= 22 (as do its transitive
+      # deps). Same reasoning as commander above: stay on the 10.x line
+      # (npm dist-tag `legacy-18`) until the supported Node floor is raised.
+      - dependency-name: google-auth-library
+        update-types:
+          - version-update:semver-major
     groups:
       google-apis:
         patterns:
