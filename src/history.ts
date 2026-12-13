@@ -62,6 +62,8 @@ export interface HistoryRecord {
   cwd: string;
   elapsedMs: number;
   usage: unknown;
+  /** 429 retries the call needed; present only when there was at least one. */
+  retries?: number;
   error?: string;
   version: string | null;
 }
@@ -95,6 +97,8 @@ export interface HistoryRecordInput {
   location?: string;
   /** `usageMetadata` from the API response, verbatim. */
   usage?: unknown;
+  /** How many 429 retries the call needed. */
+  retries?: number;
   /** Set for failed calls; switches `status` to "error". */
   error?: string;
   version?: string;
@@ -227,6 +231,9 @@ export function buildHistoryRecord(input: HistoryRecordInput): HistoryRecord {
     cwd: input.cwd,
     elapsedMs: input.elapsedMs,
     usage: input.usage ?? null,
+    ...(input.retries !== undefined && input.retries > 0
+      ? { retries: input.retries }
+      : {}),
     ...(input.error !== undefined ? { error: input.error } : {}),
     version: input.version ?? null,
   };

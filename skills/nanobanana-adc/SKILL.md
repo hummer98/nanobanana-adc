@@ -72,6 +72,7 @@ nanobanana-adc upscale -i small.jpg -s 4K -o large.png
 | `--svg`         | —                            | Layered editable SVG + PNG preview. Needs `-m gemini-nano-banana-3`. |
 | `-i, --image` + `--mask` | —                   | Masked edit: image plus PNG mask (white = regenerate). Always together. Needs `-m gemini-nano-banana-3`. |
 | `--thinking`    | —                            | `minimal` / `medium` / `high`. Needs a model with configurable thinking, e.g. `gemini-nano-banana-3`. |
+| `--retries`     | `5`                          | Retries after an HTTP 429 (backoff 10s → 60s, one `[retry]` line on stderr per wait). `0` disables. |
 
 ## Environment variables
 

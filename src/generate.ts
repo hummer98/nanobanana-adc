@@ -18,6 +18,13 @@ import {
   resolveHistoryPath,
   type HistoryEnv,
 } from './history.js';
+import {
+  DEFAULT_RETRIES,
+  RateLimitError,
+  parseRetryInfo,
+  retryAfterFromResponse,
+  withRateLimitRetry,
+} from './retry.js';
 
 type AdcAuth = Extract<AuthResult, { mode: 'adc' }>;
 type ApiKeyAuth = Extract<AuthResult, { mode: 'api-key' }>;
@@ -93,6 +100,11 @@ export interface GenerateOptions {
   history?: boolean;
   /** CLI version stamped into the history record. */
   cliVersion?: string;
+  /**
+   * How many times to retry after an HTTP 429 (exponential backoff, 10s up to
+   * 60s). Default 5; 0 fails on the first 429.
+   */
+  retries?: number;
 }
 
 /** Injection points for tests; production callers pass nothing. */
@@ -101,6 +113,10 @@ export interface GenerateDeps {
   /** Env consulted for the history location / opt-out. Default: process.env. */
   historyEnv?: HistoryEnv;
   cwd?: string;
+  /** Vertex AI transport. Default: global `fetch`. */
+  fetch?: typeof fetch;
+  /** Wait between 429 retries. Default: `setTimeout`. */
+  sleep?: (ms: number) => Promise<void>;
 }
 
 export const ASPECT_MAP: Record<GenerateAspect, string> = {
@@ -498,6 +514,8 @@ interface GenerateTrace {
   /** Every path written; more than one for layers / cutouts / SVG. */
   outputPaths?: string[];
   usage?: unknown;
+  /** How many 429 retries the call needed (also set when it gave up). */
+  retries?: number;
 }
 
 async function generateViaVertexFetch(
@@ -505,6 +523,7 @@ async function generateViaVertexFetch(
   options: GenerateOptions,
   references: readonly ReferenceImage[],
   edit: EditInputs | undefined,
+  fetchImpl: typeof fetch = fetch,
 ): Promise<GeneratedResponse> {
   const { accessToken, project, location } = auth;
 
@@ -536,7 +555,7 @@ async function generateViaVertexFetch(
 
   let res: Response;
   try {
-    res = await fetch(endpoint, {
+    res = await fetchImpl(endpoint, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${accessToken}`,
@@ -553,9 +572,16 @@ async function generateViaVertexFetch(
 
   if (!res.ok) {
     const text = await res.text().catch(() => '');
-    throw new Error(
-      `[generate] Vertex AI HTTP ${res.status}: ${text.slice(0, 500)}`,
-    );
+    const message = `[generate] Vertex AI HTTP ${res.status}: ${text.slice(0, 500)}`;
+    if (res.status === 429) {
+      throw new RateLimitError(message, {
+        retryAfterMs: retryAfterFromResponse(
+          text,
+          res.headers.get('retry-after'),
+        ),
+      });
+    }
+    throw new Error(message);
   }
 
   const json = (await res.json()) as {
@@ -593,10 +619,19 @@ async function generateViaSdk(
       ...buildContentParts(options.prompt, references, edit),
     ] as any);
   } catch (err) {
-    throw new Error(
-      `[generate] API error: ${(err as Error).message}`,
-      { cause: err },
-    );
+    const message = `[generate] API error: ${(err as Error).message}`;
+    // GoogleGenerativeAIFetchError carries the HTTP status and error details.
+    const { status, errorDetails } = err as {
+      status?: unknown;
+      errorDetails?: unknown;
+    };
+    if (status === 429) {
+      throw new RateLimitError(message, {
+        retryAfterMs: parseRetryInfo(errorDetails),
+        cause: err,
+      });
+    }
+    throw new Error(message, { cause: err });
   }
 
   const images = collectImages(
@@ -655,6 +690,7 @@ export async function generate(
         ? { project: auth.project, location: auth.location }
         : {}),
       usage: trace.usage,
+      retries: trace.retries,
       ...(failed
         ? {
             error:
@@ -720,10 +756,19 @@ async function runGenerate(
     ...(personGeneration ? { personGeneration } : {}),
   };
 
-  const { images, usage } =
-    auth.mode === 'adc'
-      ? await generateViaVertexFetch(auth, effective, references, edit)
-      : await generateViaSdk(auth, effective, references, edit);
+  const { images, usage } = await withRateLimitRetry(
+    () =>
+      auth.mode === 'adc'
+        ? generateViaVertexFetch(auth, effective, references, edit, deps.fetch)
+        : generateViaSdk(auth, effective, references, edit),
+    {
+      retries: options.retries ?? DEFAULT_RETRIES,
+      ...(deps.sleep ? { sleep: deps.sleep } : {}),
+      onRetry: (attempt) => {
+        trace.retries = attempt;
+      },
+    },
+  );
   trace.usage = usage;
 
   const decoded = images.map((image) => {

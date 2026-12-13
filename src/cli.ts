@@ -14,6 +14,7 @@ import {
   type GenerateOptions,
   type GenerateSize,
 } from './generate.js';
+import { DEFAULT_RETRIES } from './retry.js';
 import { MAX_REFERENCE_IMAGES } from './reference.js';
 import {
   buildDoctorReport,
@@ -46,6 +47,13 @@ function nonEmpty(label: string) {
     }
     return value;
   };
+}
+
+function parseRetries(value: string): number {
+  if (!/^\d+$/.test(value) || Number(value) > 20) {
+    throw new InvalidArgumentError('--retries must be an integer from 0 to 20');
+  }
+  return Number(value);
 }
 
 const AUTH_LOGIN_HELP_AFTER = `
@@ -180,6 +188,12 @@ program
     '--no-history',
     'do not append this call (including the prompt) to the history file (default: append; see NANOBANANA_ADC_HISTORY / NANOBANANA_ADC_NO_HISTORY)',
   )
+  .option(
+    '--retries <n>',
+    'retries after an HTTP 429 (resource exhausted), with exponential backoff from 10s up to 60s; 0 disables',
+    parseRetries,
+    DEFAULT_RETRIES,
+  )
   .action(async (opts: {
     prompt: string;
     output: string;
@@ -196,6 +210,7 @@ program
     embedMetadata: boolean;
     history: boolean;
     reference: string[];
+    retries: number;
   }) => {
     assertAspect(opts.aspect);
 
@@ -215,6 +230,7 @@ program
       references: opts.reference,
       history: opts.history,
       cliVersion: CLI_VERSION,
+      retries: opts.retries,
     };
 
     if (opts.personGeneration) {
@@ -245,6 +261,12 @@ program
     '--no-history',
     'do not append this call to the history file (default: append)',
   )
+  .option(
+    '--retries <n>',
+    'retries after an HTTP 429 (resource exhausted), with exponential backoff from 10s up to 60s; 0 disables',
+    parseRetries,
+    DEFAULT_RETRIES,
+  )
   .action(async (opts: {
     image: string;
     output: string;
@@ -253,6 +275,7 @@ program
     apiKey?: string;
     embedMetadata: boolean;
     history: boolean;
+    retries: number;
   }) => {
     await generate({
       // The upscale task takes no prompt and keeps the source aspect ratio.
@@ -267,6 +290,7 @@ program
       embedMetadata: opts.embedMetadata,
       history: opts.history,
       cliVersion: CLI_VERSION,
+      retries: opts.retries,
     });
   });
 

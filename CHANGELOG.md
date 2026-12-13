@@ -5,6 +5,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- HTTP 429 (`RESOURCE_EXHAUSTED`) is now retried automatically, on both the
+  Vertex AI (ADC) and API-key paths. On Vertex AI a 429 means the shared
+  capacity pool (Dynamic Shared Quota) is busy, not that the project is out of
+  quota, and it can hit even one sequential request. The CLI waits about 10s,
+  20s, 40s, 60s, 60s (with jitter; a server-sent retry delay is honoured up to
+  60s) and prints one `[retry] …` line to stderr per wait. Only 429 is
+  retried; other errors still fail immediately.
+- `--retries <n>` on `generate` and `upscale` (default `5`, `0` disables and
+  restores the previous fail-fast behaviour).
+- History records gain a `retries` field when a call had to retry.
+
 ### Changed
 - `google-auth-library` 10.7.0 → 10.9.1. Upstream now honours
   `CLOUDSDK_CONFIG` when locating the ADC well-known file and adds

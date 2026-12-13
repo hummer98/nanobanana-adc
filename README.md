@@ -136,6 +136,37 @@ nanobanana-adc -p "the two of them in the same room, wide shot" \
 | `--mask` | — | — | PNG mask for `--image`: white pixels are regenerated from the prompt, black pixels are kept. |
 | `--no-embed-metadata` | — | embed | Disable embedding of the AIview-compatible `tEXt parameters` chunk in PNG output. JPEG output is unaffected (metadata is never embedded into JPEG in this release). |
 | `--no-history` | — | append | Do not append this call (including its prompt) to the [history file](#history). |
+| `--retries` | — | `5` | How many times to retry after an HTTP 429. `0` disables. See [Rate limits and retries](#rate-limits-and-retries-http-429). |
+
+### Rate limits and retries (HTTP 429)
+
+On Vertex AI (ADC), Gemini models run on
+[Dynamic Shared Quota](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/resources/throughput-quota):
+there is no fixed per-project limit, and an HTTP 429 `RESOURCE_EXHAUSTED`
+means the shared capacity pool is busy right now — not that your project ran
+out of quota. It can happen with a single sequential request, and more often
+when several run in parallel. Google's guidance is to retry.
+
+The CLI does that for you. On a 429 it waits and tries again, up to
+`--retries` times (default 5): about 10s, 20s, 40s, 60s, 60s — a little over
+three minutes in total, with some jitter so parallel calls spread out. Each
+wait prints one line to stderr:
+
+```
+[retry] HTTP 429 (resource exhausted); retrying in 10s (1/5)
+```
+
+- Only 429 is retried. The request was rejected before any work was done, so
+  a retry is not billed twice. Other errors (5xx, network failures) still fail
+  immediately.
+- `--retries 0` restores the old fail-fast behaviour, e.g. for CI jobs with
+  their own retry policy.
+- The same applies on the API-key path, where a 429 usually means a per-tier
+  rate limit (requests or images per minute). If the server sends a retry
+  delay it is honoured, up to the 60s cap.
+- If 429s persist for hours, see Google's
+  [error code 429](https://cloud.google.com/vertex-ai/generative-ai/docs/error-code-429)
+  page; guaranteed capacity needs Provisioned Throughput.
 
 ### Reference images (`--reference`)
 
@@ -297,6 +328,7 @@ Each line records the values as resolved, not as typed:
 | `prompt` | Full prompt text. |
 | `model`, `aspect`, `size`, `personGeneration` | Generation settings (`personGeneration` is `null` when not set, or when it was ignored under API-key auth). `aspect` is `source` on `upscale` and masked-edit calls. |
 | `background`, `thinking`, `svg`, `task`, `image`, `mask`, `outputs` | Present only when used: `--background` / `--thinking` values, `svg: true`, `task: "upscale"`, the absolute paths of `--image` / `--mask`, and `outputs` (every file written) when a call produced more than one — `output` is then the first of them. |
+| `retries` | Present only when the call hit an HTTP 429 and retried: how many retries it took. `elapsedMs` includes the waits. |
 | `references` | Absolute paths of the `--reference` images. |
 | `output` | Absolute path actually written, after any `.png` → `.jpg` correction (`null` on failure). |
 | `mime` | MIME type returned by the API. |
