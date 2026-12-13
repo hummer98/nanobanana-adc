@@ -34,6 +34,10 @@ jobs:
       - name: Build
         run: npm run build
 
+      # Unit tests only: no test calls a model API, so nothing here is billed.
+      - name: Test
+        run: npm test
+
       - name: Verify bin dispatcher
         run: node bin/nanobanana-adc --help
 
