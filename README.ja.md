@@ -134,6 +134,37 @@ nanobanana-adc -p "同じ部屋にいる二人。引きの構図" \
 | `--mask` | — | — | `--image` 用の PNG マスク。白い部分がプロンプトに従って再生成され、黒い部分は保持されます。 |
 | `--no-embed-metadata` | — | 埋め込む | PNG への AIview 互換 `tEXt parameters` チャンクの埋め込みを無効化。JPEG 出力では元々埋め込みません（本リリースでは JPEG への埋め込みは対象外）。 |
 | `--no-history` | — | 追記する | この呼び出し（プロンプトを含む）を[履歴ファイル](#履歴history)に追記しない。 |
+| `--retries` | — | `5` | HTTP 429 のときに再試行する回数。`0` で無効。[レート制限と再試行](#レート制限と再試行http-429)を参照。 |
+
+### レート制限と再試行（HTTP 429）
+
+Vertex AI（ADC）では、Gemini のモデルは
+[Dynamic Shared Quota](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/resources/throughput-quota)
+で動きます。プロジェクトごとの固定の上限はなく、HTTP 429 `RESOURCE_EXHAUSTED` は
+「共有の処理容量がいま混んでいる」という意味で、プロジェクトの quota を使い切った
+わけではありません。1 本ずつ順に呼んでいても起こり、並列で呼ぶとさらに起こりやすく
+なります。Google の案内は「再試行すること」です。
+
+CLI がこれを自動で行います。429 を受けると待ってから再試行し、`--retries` 回
+（既定 5 回）まで繰り返します。待ち時間はおよそ 10 秒・20 秒・40 秒・60 秒・60 秒で、
+合計 3 分強です（並列の呼び出しが重ならないよう、少しばらつきを加えます）。待つたびに
+stderr に 1 行出します:
+
+```
+[retry] HTTP 429 (resource exhausted); retrying in 10s (1/5)
+```
+
+- 再試行するのは 429 だけです。429 は処理が始まる前に断られているので、再試行しても
+  二重に課金されません。それ以外のエラー（5xx・ネットワーク障害）は従来どおり即座に
+  失敗します。
+- `--retries 0` で、従来の「すぐ失敗する」挙動に戻ります。独自の再試行を持つ CI
+  ジョブなどで使ってください。
+- API キー経路でも同じです。こちらの 429 は多くの場合 tier ごとのレート制限
+  （1 分あたりのリクエスト数・画像数）です。サーバーが待ち時間を返した場合は、
+  60 秒を上限にそれに従います。
+- 429 が何時間も続く場合は、Google の
+  [error code 429](https://cloud.google.com/vertex-ai/generative-ai/docs/error-code-429)
+  のページを参照してください。容量を確保するには Provisioned Throughput が必要です。
 
 ### 参照画像（`--reference`）
 
@@ -293,6 +324,7 @@ nanobanana-adc -p "private prompt" --no-embed-metadata -o out.png
 | `prompt` | プロンプト全文。 |
 | `model`, `aspect`, `size`, `personGeneration` | 生成設定（`personGeneration` は未指定、または API キー認証で無視された場合は `null`）。 |
 | `background`, `thinking`, `svg`, `task`, `image`, `mask`, `outputs` | 使用時のみ出力: `--background` / `--thinking` の値、`svg: true`、`task: "upscale"`、`--image` / `--mask` の絶対パス、複数ファイルを書き出した場合の `outputs`（全ファイル。このとき `output` は 1 枚目）。`upscale` とマスク編集の呼び出しでは `aspect` は `source` になります。 |
+| `retries` | 呼び出しが HTTP 429 を受けて再試行したときのみ出力: 再試行した回数。`elapsedMs` には待ち時間も含まれます。 |
 | `references` | `--reference` 画像の絶対パス。 |
 | `output` | 実際に書き込んだ絶対パス（`.png` → `.jpg` 補正後。失敗時は `null`）。 |
 | `mime` | API が返した MIME タイプ。 |

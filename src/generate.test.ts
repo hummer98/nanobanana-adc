@@ -552,3 +552,150 @@ test('masked edit: no aspectRatio is sent, so a non-square source keeps its canv
     { imageSize: '1K' },
   );
 });
+
+// ---- 429 retry (Vertex AI / ADC path) ----
+
+const RETRY_ADC_AUTH = {
+  mode: 'adc' as const,
+  route: 'adc' as const,
+  accessToken: 'ya29.test-token',
+  project: 'test-project',
+  location: 'global',
+};
+
+function vertex429(): Response {
+  return new Response(
+    JSON.stringify({
+      error: {
+        code: 429,
+        message: 'Resource exhausted. Please try again later.',
+        status: 'RESOURCE_EXHAUSTED',
+      },
+    }),
+    { status: 429, headers: { 'content-type': 'application/json' } },
+  );
+}
+
+function vertexImage(): Response {
+  return new Response(
+    JSON.stringify({
+      candidates: [
+        {
+          content: {
+            parts: [
+              {
+                inlineData: {
+                  mimeType: 'image/png',
+                  data: makeMinimalPngBuffer().toString('base64'),
+                },
+              },
+            ],
+          },
+        },
+      ],
+      usageMetadata: { totalTokenCount: 1 },
+    }),
+    { status: 200, headers: { 'content-type': 'application/json' } },
+  );
+}
+
+function retryHarness(responses: Array<() => Response>) {
+  const tmp = mkdtempSync(join(tmpdir(), 'retry-429-'));
+  const sleeps: number[] = [];
+  const urls: string[] = [];
+  let i = 0;
+  const historyPath = join(tmp, 'history.jsonl');
+  return {
+    tmp,
+    sleeps,
+    urls,
+    historyPath,
+    options: {
+      prompt: 'x',
+      aspect: '1:1' as const,
+      size: '1K' as const,
+      model: 'gemini-nano-banana-3',
+      output: join(tmp, 'out.png'),
+      embedMetadata: false,
+      history: true,
+    },
+    deps: {
+      resolveAuth: async () => RETRY_ADC_AUTH,
+      historyEnv: { NANOBANANA_ADC_HISTORY: historyPath },
+      cwd: tmp,
+      sleep: async (ms: number) => void sleeps.push(ms),
+      fetch: (async (url: unknown) => {
+        urls.push(String(url));
+        const next = responses[Math.min(i, responses.length - 1)]!;
+        i++;
+        return next();
+      }) as typeof fetch,
+    },
+  };
+}
+
+function readHistory(path: string): Array<Record<string, unknown>> {
+  return readFileSync(path, 'utf8')
+    .trim()
+    .split('\n')
+    .map((l) => JSON.parse(l) as Record<string, unknown>);
+}
+
+test('generate (adc): a 429 is retried with backoff and the image is saved', async () => {
+  const h = retryHarness([vertex429, vertex429, vertexImage]);
+  await generate(h.options, h.deps);
+
+  assert.equal(h.urls.length, 3);
+  assert.ok(h.urls.every((u) => u.startsWith('https://aiplatform.googleapis.com/v1/projects/test-project/locations/global/')));
+  assert.equal(h.sleeps.length, 2);
+  assert.ok(h.sleeps[0]! >= 10_000 && h.sleeps[0]! <= 12_000);
+  assert.ok(h.sleeps[1]! >= 20_000 && h.sleeps[1]! <= 24_000);
+  assert.ok(existsSync(h.options.output));
+
+  const [record] = readHistory(h.historyPath);
+  assert.equal(record!.status, 'ok');
+  assert.equal(record!.retries, 2);
+});
+
+test('generate (adc): no retry means no retries field in the history record', async () => {
+  const h = retryHarness([vertexImage]);
+  await generate(h.options, h.deps);
+  assert.deepEqual(h.sleeps, []);
+  const [record] = readHistory(h.historyPath);
+  assert.equal(record!.status, 'ok');
+  assert.ok(!('retries' in record!));
+});
+
+test('generate (adc): retries 0 fails on the first 429', async () => {
+  const h = retryHarness([vertex429]);
+  await assert.rejects(
+    generate({ ...h.options, retries: 0 }, h.deps),
+    /Vertex AI HTTP 429: .*RESOURCE_EXHAUSTED/,
+  );
+  assert.equal(h.urls.length, 1);
+  assert.deepEqual(h.sleeps, []);
+  assert.ok(!existsSync(h.options.output));
+});
+
+test('generate (adc): gives up after --retries and logs the failure', async () => {
+  const h = retryHarness([vertex429]);
+  await assert.rejects(
+    generate({ ...h.options, retries: 2 }, h.deps),
+    /Vertex AI HTTP 429: .*\(gave up after 2 retries\)$/,
+  );
+  assert.equal(h.urls.length, 3);
+  assert.equal(h.sleeps.length, 2);
+  const [record] = readHistory(h.historyPath);
+  assert.equal(record!.status, 'error');
+  assert.equal(record!.retries, 2);
+  assert.ok(!JSON.stringify(record).includes(RETRY_ADC_AUTH.accessToken));
+});
+
+test('generate (adc): other HTTP errors are not retried', async () => {
+  const h = retryHarness([
+    () => new Response('{"error":{"code":503,"status":"UNAVAILABLE"}}', { status: 503 }),
+  ]);
+  await assert.rejects(generate(h.options, h.deps), /Vertex AI HTTP 503/);
+  assert.equal(h.urls.length, 1);
+  assert.deepEqual(h.sleeps, []);
+});
