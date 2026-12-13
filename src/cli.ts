@@ -25,7 +25,7 @@ import {
 import { runAuthLogin, type LoginCliOptions } from './auth-login.js';
 import { DEFAULT_MODEL, UPSCALE_MODEL } from './models.js';
 
-const CLI_VERSION = '0.10.1';
+const CLI_VERSION = '0.11.0';
 
 function collectReference(value: string, previous: string[]): string[] {
   if (value.trim() === '') {
