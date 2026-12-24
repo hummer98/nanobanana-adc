@@ -62,7 +62,7 @@ Most existing Claude Code skills for Gemini image generation (cc-nano-banana, cc
 /plugin marketplace add hummer98/nanobanana-adc
 ```
 
-The plugin's `SessionStart` hook installs runtime dependencies into `${CLAUDE_PLUGIN_DATA}` by running `npm install --omit=dev` on first use, so no extra setup is required.
+The plugin's `SessionStart` hook ([`scripts/plugin-setup.sh`](scripts/plugin-setup.sh)) installs the dependencies and builds the CLI inside the plugin directory on first use, so no extra setup is required. This needs `npm` and network access; if it fails, it is retried at the next session start.
 
 ### As a standalone CLI (npm install -g)
 
