@@ -60,7 +60,7 @@ Gemini 画像生成向けの既存 Claude Code skill（cc-nano-banana、ccskill-
 /plugin marketplace add hummer98/nanobanana-adc
 ```
 
-plugin の `SessionStart` hook が初回起動時に `npm install --omit=dev` を実行し、ランタイム依存を `${CLAUDE_PLUGIN_DATA}` にインストールします。追加セットアップは不要です。
+plugin の `SessionStart` hook（[`scripts/plugin-setup.sh`](scripts/plugin-setup.sh)）が初回起動時に、plugin のディレクトリ内で依存のインストールと CLI のビルドを行います。追加セットアップは不要です。`npm` とネットワーク接続が必要で、失敗した場合は次のセッション開始時にやり直します。
 
 ### スタンドアロン CLI として（npm install -g）
 

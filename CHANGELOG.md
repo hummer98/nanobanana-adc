@@ -3,6 +3,18 @@
 All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Fixed
+- Claude Code plugin: the first session after installing or updating no longer
+  fails with `node_modules/.bin/tsc: No such file or directory` /
+  `TAR_ENTRY_ERROR`. The three `SessionStart` hooks ran in parallel and
+  installed into the same `node_modules`; they are now one script that works
+  in a staging directory and moves the result into place. Sessions starting
+  together wait for each other, and an interrupted or failed setup is retried
+  at the next session start instead of being taken as done. Dependencies now
+  live in the plugin directory; `${CLAUDE_PLUGIN_DATA}` is no longer used.
+
 ## [0.11.0] - 2026-12-13
 
 ### Added

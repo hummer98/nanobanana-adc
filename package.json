@@ -42,6 +42,7 @@
     "bin/",
     "skills/",
     ".claude-plugin/",
+    "scripts/plugin-setup.sh",
     "README.md",
     "README.ja.md",
     "LICENSE"
@@ -49,7 +50,7 @@
   "scripts": {
     "build": "tsc",
     "typecheck": "tsc --noEmit",
-    "test": "node --test --import tsx src/png.test.ts src/reference.test.ts src/generate.test.ts src/history.test.ts src/doctor.test.ts src/auth-login.test.ts src/retry.test.ts",
+    "test": "node --test --import tsx src/png.test.ts src/reference.test.ts src/generate.test.ts src/history.test.ts src/doctor.test.ts src/auth-login.test.ts src/retry.test.ts scripts/plugin-setup.test.mjs",
     "prepublishOnly": "npm run build"
   },
   "dependencies": {
